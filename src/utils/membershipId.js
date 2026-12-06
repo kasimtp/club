@@ -2,7 +2,7 @@
 // Format: UASC-[INITIALS]-[PHONE LAST 3 DIGITS]-M[SERIAL NUMBER]
 // Example: Rafi Aliyar (phone ...301, serial 1) -> UASC-RA-301-M001
 
-export const MEMBERSHIP_TYPES = ['Member', '1 Year Membership', 'Life Member', 'Student / Youth'];
+export const MEMBERSHIP_TYPES = ['Member', '1 Year Membership'];
 
 /**
  * Normalizes whitespace and builds fullName from structured name fields or fallback fullName.

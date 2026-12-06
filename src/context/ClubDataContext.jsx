@@ -17,9 +17,17 @@ const ClubDataContext = createContext(null);
 // Turns Firestore errors into clear user-friendly feedback
 export function describeDbError(err, fallback = 'Something went wrong.') {
   if (err?.code === 'permission-denied') {
-    return 'Database permission denied: Please verify that you are signed in with the correct account, or contact the club committee.';
+    return 'Database permission denied. Ensure you are signed in with your Google account and that the latest Firestore rules are published.';
   }
-  if (err?.code === 'unavailable') return 'Cannot reach the database — check your internet connection.';
+  if (err?.code === 'unauthenticated') {
+    return 'Your sign-in session has expired. Please sign in with Google again and retry.';
+  }
+  if (err?.code === 'invalid-argument') {
+    return 'The submitted data is too large or invalid (if you uploaded a photo, please choose a smaller image).';
+  }
+  if (err?.code === 'unavailable' || err?.code === 'deadline-exceeded') {
+    return 'Cannot reach the database right now — please check your internet connection and try again.';
+  }
   return err?.message || fallback;
 }
 
@@ -93,11 +101,16 @@ export const ClubDataProvider = ({ children }) => {
     async (action, success, failure) => {
       try {
         const result = await action();
-        await fetchAllData();
+        try {
+          await fetchAllData();
+        } catch (refreshErr) {
+          console.warn('Post-write data refresh warning:', refreshErr);
+        }
         const message = typeof success === 'function' ? success(result) : success;
         if (message) showToast(message, 'success');
         return result;
       } catch (err) {
+        console.error(failure || 'Database action failed:', err);
         showToast(describeDbError(err, failure), 'error');
         throw err;
       }

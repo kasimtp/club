@@ -197,10 +197,11 @@ export async function uploadMedia(file, folder = 'general', expectedType = 'imag
   }
 
   // 3. Fallback: Compact Data URL
-  if (expectedType === 'video' && file.size > MAX_INLINE_SIZE_MB * 1024 * 1024) {
+  if (file.size > MAX_INLINE_SIZE_MB * 1024 * 1024) {
+    const label = expectedType === 'video' ? 'video' : 'image';
     throw new Error(
-      `This video is ${(file.size / 1024 / 1024).toFixed(1)}MB. Without ImageKit configured ` +
-      `only videos under ${MAX_INLINE_SIZE_MB * 1000}KB can be saved. Host it elsewhere and paste the URL instead.`
+      `This ${label} is ${(file.size / 1024 / 1024).toFixed(1)}MB. Cloud upload is unavailable right now and ` +
+      `only ${label}s under ${Math.round(MAX_INLINE_SIZE_MB * 1000)}KB can be saved directly. Please choose a smaller file.`
     );
   }
 

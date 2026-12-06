@@ -10,6 +10,8 @@
 import { auth, googleProvider } from '../config/firebase';
 import {
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
 } from 'firebase/auth';
@@ -36,6 +38,11 @@ const saveSession = (user) => {
   } catch { /* storage unavailable */ }
 };
 
+const isInAppBrowser = () => {
+  if (typeof navigator === 'undefined') return false;
+  return /WhatsApp|FBAN|FBAV|Instagram|Line\/|Twitter|Snapchat/i.test(navigator.userAgent || '');
+};
+
 const FRIENDLY_AUTH_ERRORS = {
   'auth/invalid-credential': 'Wrong email or password.',
   'auth/wrong-password': 'Wrong email or password.',
@@ -45,7 +52,7 @@ const FRIENDLY_AUTH_ERRORS = {
   'auth/operation-not-allowed': 'This sign-in method is not enabled in Firebase Authentication yet.',
   'auth/popup-closed-by-user': 'Sign-in was cancelled.',
   'auth/cancelled-popup-request': 'Sign-in was cancelled.',
-  'auth/popup-blocked': 'Your browser blocked the sign-in popup. Please allow popups for this site.',
+  'auth/popup-blocked': 'Your browser blocked the sign-in popup. Please allow popups or open this page in Safari/Chrome.',
   'auth/unauthorized-domain': 'This website address is not authorised in Firebase Authentication → Settings → Authorized domains.',
   'auth/network-request-failed': 'Network error — check your connection and try again.',
 };
@@ -102,6 +109,20 @@ export const authService = {
         const result = await signInWithPopup(auth, googleProvider);
         return authService.resolveSession(result.user);
       } catch (err) {
+        // On mobile Safari/Chrome where popups are blocked, fall back to redirect sign-in
+        if (
+          ['auth/popup-blocked', 'auth/operation-not-supported-in-this-environment'].includes(err?.code) &&
+          !isInAppBrowser()
+        ) {
+          await signInWithRedirect(auth, googleProvider);
+          return null;
+        }
+        if (isInAppBrowser() && ['auth/popup-blocked', 'auth/popup-closed-by-user', 'auth/operation-not-supported-in-this-environment'].includes(err?.code)) {
+          throw new Error(
+            'Google Sign-In is blocked inside this in-app browser. Please open universalclubvellur.com in Safari or Chrome and try again.',
+            { cause: err }
+          );
+        }
         throw friendly(err);
       }
     }
@@ -114,6 +135,19 @@ export const authService = {
     });
     saveSession(session);
     return session;
+  },
+
+  completeRedirectSignIn: async () => {
+    if (!useCloud || !auth) return null;
+    try {
+      const result = await getRedirectResult(auth);
+      if (result?.user) {
+        return authService.resolveSession(result.user);
+      }
+    } catch (err) {
+      console.warn('Redirect sign-in error:', err?.message || err);
+    }
+    return null;
   },
 
   loginAdmin: async (email, password) => {
@@ -183,9 +217,12 @@ export const authService = {
 
     // Targeted read: get users/{uid} and members/mem_{uid} (with byUid fallback)
     const [existing, docRecord, byUid] = await Promise.all([
-      store.get('users', uid),
-      store.get('members', docId),
-      store.findBy('members', 'userId', uid, 1),
+      store.get('users', uid).catch(() => null),
+      store.get('members', docId).catch((err) => {
+        console.warn('Could not read member record mem_' + uid + ':', err?.code || err?.message);
+        return null;
+      }),
+      store.findBy('members', 'userId', uid, 1).catch(() => []),
     ]);
 
     const record = docRecord || byUid[0] || null;

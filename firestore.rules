@@ -36,15 +36,19 @@ service cloud.firestore {
 
     // ── Membership applications and official members ──
     match /members/{id} {
-      // Admins can read all records.
-      // Authenticated users can read only their own member document (by userId or doc ID).
-      allow read: if isAdmin()
-        || (signedIn() && (resource.data.userId == request.auth.uid || id == 'mem_' + request.auth.uid));
+      // Split get vs list so reading non-existent members/mem_{uid} checks document ID FIRST
+      // without dereferencing resource.data when resource is null.
+      allow get: if isAdmin()
+        || (signedIn() && (id == 'mem_' + request.auth.uid || (resource != null && resource.data.userId == request.auth.uid)));
+
+      allow list: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
 
       // STRICT: Only authenticated users can submit a pending application for themselves.
       // Normal users cannot set or forge a membershipId or memberSerial.
       allow create: if isAdmin()
         || (signedIn()
+            && request.auth.token.email != null
             && request.resource.data.userId == request.auth.uid
             && request.resource.data.email == request.auth.token.email.lower()
             && request.resource.data.status == 'pending'
@@ -55,6 +59,8 @@ service cloud.firestore {
       // A rejected applicant may re-submit their own pending application without setting an ID/serial.
       allow update: if isAdmin()
         || (signedIn()
+            && request.auth.token.email != null
+            && resource != null
             && resource.data.userId == request.auth.uid
             && resource.data.status == 'rejected'
             && request.resource.data.userId == request.auth.uid

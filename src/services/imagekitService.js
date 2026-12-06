@@ -14,12 +14,26 @@ export const isImageKitConfigured = Boolean(IMAGEKIT_PUBLIC_KEY && IMAGEKIT_URL_
 export const IMAGEKIT_FOLDERS = ['slides', 'gallery', 'programs', 'members'];
 
 async function getUploadSignature() {
-  const res = await fetch(AUTH_ENDPOINT, { cache: 'no-store' });
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    throw new Error(body.error || `Could not authorise the upload (${res.status}).`);
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), 15000) : null;
+  try {
+    const res = await fetch(AUTH_ENDPOINT, {
+      cache: 'no-store',
+      ...(controller ? { signal: controller.signal } : {}),
+    });
+    const body = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(body.error || `Could not authorise the upload (${res.status}).`);
+    }
+    return body; // { token, expire, signature }
+  } catch (err) {
+    if (err?.name === 'AbortError') {
+      throw new Error('Upload authorisation timed out. Please check your internet connection.', { cause: err });
+    }
+    throw err;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
-  return body; // { token, expire, signature }
 }
 
 const safeFileName = (name = 'upload') =>
@@ -53,6 +67,7 @@ export async function uploadToImageKit(file, folder = 'general', { onProgress } 
   const result = await new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open('POST', UPLOAD_URL);
+    xhr.timeout = 45000;
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) onProgress(Math.round((e.loaded / e.total) * 100));
     };
@@ -63,6 +78,7 @@ export async function uploadToImageKit(file, folder = 'general', { onProgress } 
       else reject(new Error(body.message || `ImageKit upload failed (${xhr.status}).`));
     };
     xhr.onerror = () => reject(new Error('Network error while uploading to ImageKit.'));
+    xhr.ontimeout = () => reject(new Error('Photo upload timed out. Please try again.'));
     xhr.send(form);
   });
 

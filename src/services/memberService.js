@@ -4,7 +4,7 @@
 // Serial numbers are reserved atomically via Firestore transactions on `counters/membershipCounter`
 // and are NEVER regenerated when editing member details.
 
-import { db } from '../config/firebase';
+import { auth, db } from '../config/firebase';
 import { doc, runTransaction } from 'firebase/firestore';
 import { store, useCloud, serverTimestamp } from './store';
 import {
@@ -92,13 +92,19 @@ export const memberService = {
    * Never scans the entire members collection.
    */
   submitApplication: async (formData, currentUser) => {
-    if (!currentUser || !currentUser.uid) {
+    const fbUser = useCloud ? auth?.currentUser : null;
+    if (useCloud && !fbUser?.uid) {
+      throw new Error('Your Google sign-in session is not active. Please sign in with Google again and retry.');
+    }
+    if (!useCloud && (!currentUser || !currentUser.uid)) {
       throw new Error('Please sign in with Google before submitting a membership application.');
     }
 
-    const userId = currentUser.uid;
+    const userId = useCloud ? fbUser.uid : currentUser.uid;
     const docId = `mem_${userId}`;
-    const normalizedEmail = (currentUser.email || formData.email || '').toLowerCase().trim();
+    const normalizedEmail = ((useCloud ? fbUser.email : currentUser.email) || formData.email || '')
+      .toLowerCase()
+      .trim();
 
     if (!normalizedEmail) {
       throw new Error('A valid email address is required from your authenticated Google account.');
@@ -116,9 +122,12 @@ export const memberService = {
     });
     const phone = digits(formData.phone || formData.mobile);
 
-    // Validate name and phone upfront so ID generation on approval will always succeed cleanly
+    // Validate name, phone, and DOB upfront so ID generation on approval will always succeed cleanly
     extractNameInitials(fullName);
     extractPhoneLast3(phone);
+    if (!String(formData.dateOfBirth || formData.dob || '').trim()) {
+      throw new Error('Please select your date of birth.');
+    }
 
     // Targeted check: ensure user doesn't already have an active/pending application
     const existing = await store.get(MEMBERS, docId);
@@ -132,7 +141,7 @@ export const memberService = {
     }
 
     const nowIso = new Date().toISOString();
-    const photo = formData.photoURL || formData.profilePhoto || currentUser.photoURL || DEFAULT_PHOTO;
+    const photo = formData.photoURL || formData.profilePhoto || fbUser?.photoURL || currentUser?.photoURL || DEFAULT_PHOTO;
     const membershipType = String(formData.membershipType || 'Member').trim() || 'Member';
 
     const application = {
@@ -147,7 +156,7 @@ export const memberService = {
       email: normalizedEmail,
       phone,
       mobile: phone,
-      dateOfBirth: formData.dateOfBirth || formData.dob || '',
+      dateOfBirth: String(formData.dateOfBirth || formData.dob || '').trim(),
       gender: formData.gender || 'Male',
       bloodGroup: formData.bloodGroup || '',
       address: (formData.address || '').trim(),
@@ -168,6 +177,13 @@ export const memberService = {
     };
 
     await store.set(MEMBERS, docId, application);
+
+    // Verify persistence on the database before confirming success
+    const verified = await store.get(MEMBERS, docId);
+    if (!verified || verified.status !== 'pending') {
+      throw new Error('Could not verify saved application in the database. Please try again.');
+    }
+
     await syncLinkedUser(userId, {
       membershipStatus: 'pending',
       firstName,
@@ -178,7 +194,7 @@ export const memberService = {
       phone,
       mobile: phone,
     });
-    return application;
+    return verified;
   },
 
   /**

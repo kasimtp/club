@@ -1,13 +1,14 @@
 // Member Sign-In Page
 import React, { useState } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
-import { FiCheckCircle, FiShield } from 'react-icons/fi';
+import { FiCheckCircle, FiShield, FiAlertCircle } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import clubLogo from '../assets/club-logo.png';
 
 export default function MemberLogin() {
   const { loginWithGoogle, user } = useAuth();
   const [loading, setLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -18,12 +19,13 @@ export default function MemberLogin() {
   }
 
   const handleGoogleSignIn = async () => {
+    setAuthError('');
     setLoading(true);
     try {
-      await loginWithGoogle();
-      navigate('/membership');
+      const loggedUser = await loginWithGoogle();
+      if (loggedUser) navigate('/membership');
     } catch (err) {
-      alert('Sign-in failed. Please try again.');
+      setAuthError(err?.message || 'Sign-in failed. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -79,6 +81,13 @@ export default function MemberLogin() {
             </svg>
             <span>Continue with Google</span>
           </button>
+
+          {authError && (
+            <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium text-left flex items-start gap-2">
+              <FiAlertCircle className="text-red-500 text-base shrink-0 mt-0.5" />
+              <span>{authError}</span>
+            </div>
+          )}
 
         </div>
 

@@ -18,6 +18,9 @@ export const AuthProvider = ({ children }) => {
 
   useEffect(() => {
     if (!useCloud) return undefined;
+    authService.completeRedirectSignIn().then((session) => {
+      if (session) setUser(session);
+    });
     return onAuthStateChanged(auth, async (fbUser) => {
       try {
         if (!fbUser) {
@@ -62,7 +65,7 @@ export const AuthProvider = ({ children }) => {
   const loginWithGoogle = () =>
     withLoading(async () => {
       const loggedUser = await authService.signInWithGoogle();
-      setUser(loggedUser);
+      if (loggedUser) setUser(loggedUser);
       return loggedUser;
     });
 

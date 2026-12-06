@@ -2,12 +2,12 @@
 // Dynamic 4-State Screen: Digital ID Card / Pending Review / Application Rejected / Plan & Form
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { 
+import {
   FiAward, FiCheckCircle, FiClock, FiXCircle,
-  FiUser, FiUpload, FiLoader, FiLock
+  FiUser, FiUpload, FiLoader, FiLock, FiAlertCircle
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
-import { useClubData } from '../context/ClubDataContext';
+import { useClubData, describeDbError } from '../context/ClubDataContext';
 import DigitalIdCard from '../components/ui/DigitalIdCard';
 import CopyButton from '../components/ui/CopyButton';
 import Button from '../components/ui/Button';
@@ -36,6 +36,10 @@ export default function Membership() {
   // Application Modal state
   const [isApplyModalOpen, setIsApplyModalOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState('');
+  const [justSubmitted, setJustSubmitted] = useState(false);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState('');
   const [isUploadingPhoto, setIsUploadingPhoto] = useState(false);
   const [photoError, setPhotoError] = useState('');
 
@@ -70,7 +74,21 @@ export default function Membership() {
       photoURL: user?.profilePhoto || user?.photoURL || '',
     });
     setPhotoError('');
+    setSubmitError('');
     setIsApplyModalOpen(true);
+  };
+
+  const handleGoogleSignIn = async () => {
+    if (authLoading) return;
+    setAuthError('');
+    setAuthLoading(true);
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setAuthError(err?.message || 'Google sign-in failed. Please try again.');
+    } finally {
+      setAuthLoading(false);
+    }
   };
 
   const genderOptions = ['Male', 'Female', 'Other'];
@@ -100,25 +118,41 @@ export default function Membership() {
 
   const handleApplySubmit = async (e) => {
     e.preventDefault();
-    if (submitting) return;
+    if (submitting || isUploadingPhoto) return;
+
+    setSubmitError('');
+
     if (!user) {
-      alert('You must sign in with Google before submitting a membership application.');
+      setSubmitError('You must sign in with Google before submitting a membership application.');
       return;
     }
-    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.phone.trim()) {
-      alert('Please enter your First Name, Last Name, and Phone Number.');
+    if (!formData.firstName.trim() || !formData.lastName.trim()) {
+      setSubmitError('Please enter both your First Name and Last Name.');
       return;
     }
+
+    const cleanPhone = String(formData.phone || '').replace(/\D/g, '');
+    if (cleanPhone.length < 7 || cleanPhone.length > 15) {
+      setSubmitError('Please enter a valid mobile number (at least 7 digits).');
+      return;
+    }
+
+    if (!String(formData.dateOfBirth || '').trim()) {
+      setSubmitError('Please select your Date of Birth.');
+      return;
+    }
+
     const fullName = buildFullName(formData);
     try {
       extractNameInitials(fullName);
-      extractPhoneLast3(formData.phone);
+      extractPhoneLast3(cleanPhone);
     } catch (validationErr) {
-      alert(validationErr.message);
+      setSubmitError(validationErr.message);
       return;
     }
+
     if (!formData.photoURL) {
-      alert('Please upload a member passport/identity photograph.');
+      setSubmitError('Please upload a member passport/identity photograph.');
       return;
     }
 
@@ -127,15 +161,18 @@ export default function Membership() {
       // Force email to match authenticated Google user
       const submissionData = {
         ...formData,
+        phone: cleanPhone,
         fullName,
         name: fullName,
         email: user.email,
       };
       await applyForMembership(submissionData, user);
       await refreshUser();
+      setJustSubmitted(true);
       setIsApplyModalOpen(false);
-    } catch (_err) {
-      // Toast message shown via context
+    } catch (err) {
+      console.error('Membership submission failed:', err);
+      setSubmitError(describeDbError(err, err?.message || 'Could not submit your application. Please try again.'));
     } finally {
       setSubmitting(false);
     }
@@ -227,6 +264,13 @@ export default function Membership() {
   if (isPending) {
     return (
       <div className="max-w-2xl mx-auto px-4 sm:px-6 lg:px-8 py-12 space-y-6 text-center animate-fade-in">
+        {justSubmitted && (
+          <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs font-semibold flex items-center justify-center gap-2 max-w-md mx-auto">
+            <FiCheckCircle className="text-emerald-600 text-base shrink-0" />
+            <span>Your membership application has been saved! The club committee will review it shortly.</span>
+          </div>
+        )}
+
         <div className="w-16 h-16 rounded-3xl bg-amber-50 text-amber-500 border border-amber-200 flex items-center justify-center text-3xl mx-auto shadow-md">
           <FiClock />
         </div>
@@ -373,7 +417,7 @@ export default function Membership() {
             </li>
           </ul>
 
-          <div className="pt-4">
+          <div className="pt-4 space-y-3">
             {user ? (
               <Button
                 variant="amber"
@@ -384,33 +428,42 @@ export default function Membership() {
                 Apply for Membership Now
               </Button>
             ) : (
-              <Button
-                variant="amber"
-                size="lg"
-                fullWidth
-                onClick={loginWithGoogle}
-                className="flex items-center justify-center gap-2.5 font-bold"
-              >
-                <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-                  <path
-                    fill="currentColor"
-                    d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
-                  />
-                  <path
-                    fill="currentColor"
-                    d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
-                  />
-                </svg>
-                <span>Sign in with Google to Apply</span>
-              </Button>
+              <>
+                <Button
+                  variant="amber"
+                  size="lg"
+                  fullWidth
+                  loading={authLoading}
+                  onClick={handleGoogleSignIn}
+                  className="flex items-center justify-center gap-2.5 font-bold"
+                >
+                  <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
+                    <path
+                      fill="currentColor"
+                      d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"
+                    />
+                    <path
+                      fill="currentColor"
+                      d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"
+                    />
+                  </svg>
+                  <span>Sign in with Google to Apply</span>
+                </Button>
+                {authError && (
+                  <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium text-left flex items-start gap-2">
+                    <FiAlertCircle className="text-red-500 text-base shrink-0 mt-0.5" />
+                    <span>{authError}</span>
+                  </div>
+                )}
+              </>
             )}
           </div>
         </div>
@@ -527,11 +580,11 @@ export default function Membership() {
       {/* Application Form Modal Dialog */}
       <Modal
         isOpen={isApplyModalOpen}
-        onClose={() => setIsApplyModalOpen(false)}
+        onClose={() => { if (!submitting) setIsApplyModalOpen(false); }}
         title="Universal Club Membership Application"
         maxWidth="max-w-xl"
       >
-        <form onSubmit={handleApplySubmit} className="space-y-4">
+        <form onSubmit={handleApplySubmit} noValidate className="space-y-4">
           
           {/* Member Photo Upload */}
           <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
@@ -739,11 +792,22 @@ export default function Membership() {
             <span className="font-black text-sm text-slate-950">₹200 / Year</span>
           </div>
 
+          {submitError && (
+            <div
+              role="alert"
+              className="p-3.5 rounded-2xl bg-red-50 border border-red-200 text-xs text-red-700 font-medium flex items-start gap-2.5 animate-fade-in"
+            >
+              <FiAlertCircle className="text-red-500 text-base shrink-0 mt-0.5" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
           <div className="pt-2 flex items-center justify-end gap-3">
             <Button
               variant="outline"
               size="md"
               type="button"
+              disabled={submitting}
               onClick={() => setIsApplyModalOpen(false)}
             >
               Cancel
@@ -753,8 +817,9 @@ export default function Membership() {
               size="md"
               type="submit"
               loading={submitting}
+              disabled={submitting || isUploadingPhoto}
             >
-              Submit Application
+              {submitting ? 'Submitting...' : 'Submit Application'}
             </Button>
           </div>
         </form>

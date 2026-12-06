@@ -9,12 +9,20 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useClubData } from '../context/ClubDataContext';
 import DigitalIdCard from '../components/ui/DigitalIdCard';
+import CopyButton from '../components/ui/CopyButton';
 import Button from '../components/ui/Button';
 import Chip from '../components/ui/Chip';
 import Modal from '../components/ui/Modal';
 import { uploadMedia } from '../services/uploadService';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 import { memberService } from '../services/memberService';
+import {
+  splitFullName,
+  buildFullName,
+  extractNameInitials,
+  extractPhoneLast3,
+  MEMBERSHIP_TYPES,
+} from '../utils/membershipId';
 
 export default function Membership() {
   const { user, isMember, isPending, isRejected, memberData, refreshUser, loginWithGoogle } = useAuth();
@@ -33,9 +41,12 @@ export default function Membership() {
 
   // Form State
   const [formData, setFormData] = useState({
-    name: '',
+    firstName: '',
+    middleName: '',
+    lastName: '',
     email: '',
     phone: '',
+    membershipType: 'Member',
     dateOfBirth: '',
     gender: 'Male',
     bloodGroup: 'O+',
@@ -44,10 +55,14 @@ export default function Membership() {
   });
 
   const handleOpenApplyModal = () => {
+    const parsed = splitFullName(user?.fullName || user?.name || '');
     setFormData({
-      name: user?.name || user?.fullName || '',
+      firstName: user?.firstName || parsed.firstName || '',
+      middleName: user?.middleName ?? parsed.middleName ?? '',
+      lastName: user?.lastName || parsed.lastName || '',
       email: user?.email || '',
-      phone: user?.mobile || '',
+      phone: user?.mobile || user?.phone || '',
+      membershipType: 'Member',
       dateOfBirth: user?.dateOfBirth || '',
       gender: user?.gender || 'Male',
       bloodGroup: user?.bloodGroup || 'O+',
@@ -85,12 +100,21 @@ export default function Membership() {
 
   const handleApplySubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     if (!user) {
       alert('You must sign in with Google before submitting a membership application.');
       return;
     }
-    if (!formData.name.trim() || !formData.phone.trim()) {
-      alert('Please fill in all required contact information.');
+    if (!formData.firstName.trim() || !formData.lastName.trim() || !formData.phone.trim()) {
+      alert('Please enter your First Name, Last Name, and Phone Number.');
+      return;
+    }
+    const fullName = buildFullName(formData);
+    try {
+      extractNameInitials(fullName);
+      extractPhoneLast3(formData.phone);
+    } catch (validationErr) {
+      alert(validationErr.message);
       return;
     }
     if (!formData.photoURL) {
@@ -103,6 +127,8 @@ export default function Membership() {
       // Force email to match authenticated Google user
       const submissionData = {
         ...formData,
+        fullName,
+        name: fullName,
         email: user.email,
       };
       await applyForMembership(submissionData, user);
@@ -175,16 +201,19 @@ export default function Membership() {
             </li>
           </ul>
 
-          <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
+          <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
             <Link
               to="/profile"
               className="text-xs font-bold text-slate-900 hover:text-amber-600 transition-colors"
             >
               View Full Profile →
             </Link>
-            <span className="text-[11px] text-slate-400 font-mono">
-              {currentMember.membershipId || 'CLUB-000001'}
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] text-slate-500 font-mono font-bold">
+                {currentMember.membershipId || 'Pending ID'}
+              </span>
+              {currentMember.membershipId && <CopyButton value={currentMember.membershipId} />}
+            </div>
           </div>
         </div>
 
@@ -434,7 +463,7 @@ export default function Membership() {
           </span>
           <h3 className="text-xl font-bold tracking-tight">Verify a Club Member</h3>
           <p className="text-xs text-slate-400">
-            Check official membership status by entering a CLUB-ID (e.g. CLUB-000001), registered email, or phone number.
+            Check official membership status by entering a Membership ID (e.g. UASC-RA-301-M001), registered email, or phone number.
           </p>
         </div>
 
@@ -446,7 +475,7 @@ export default function Membership() {
               setLookupQuery(e.target.value);
               setLookupDone(false);
             }}
-            placeholder="CLUB-000001, phone, or email..."
+            placeholder="UASC-RA-301-M001, phone, or email..."
             className="flex-1 px-4 py-3 rounded-2xl bg-white/10 border border-white/20 text-white placeholder-slate-500 text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
           />
           <button
@@ -473,7 +502,14 @@ export default function Membership() {
                       {lookedUpMember.status === 'approved' ? 'Active Member' : lookedUpMember.status}
                     </span>
                   </div>
-                  <p className="text-xs font-mono text-amber-400 font-bold">{lookedUpMember.membershipId}</p>
+                  <div className="flex items-center gap-2">
+                    <p className="text-xs font-mono text-amber-400 font-bold">
+                      {lookedUpMember.membershipId || 'Pending ID'}
+                    </p>
+                    {lookedUpMember.membershipId && (
+                      <CopyButton value={lookedUpMember.membershipId} variant="dark" />
+                    )}
+                  </div>
                   <p className="text-[11px] text-slate-400">
                     Valid until: {lookedUpMember.expiryDate ? new Date(lookedUpMember.expiryDate).toLocaleDateString() : 'Active'}
                   </p>
@@ -548,17 +584,63 @@ export default function Membership() {
             )}
           </div>
 
-          {/* Full Name */}
+          {/* Structured Name Fields: First / Middle / Last */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="form-label">First Name *</label>
+              <input
+                type="text"
+                value={formData.firstName}
+                onChange={(e) => setFormData(prev => ({ ...prev, firstName: e.target.value }))}
+                placeholder="e.g. Kasim"
+                className="form-input"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="form-label">Middle Name</label>
+              <input
+                type="text"
+                value={formData.middleName}
+                onChange={(e) => setFormData(prev => ({ ...prev, middleName: e.target.value }))}
+                placeholder="Optional"
+                className="form-input"
+              />
+            </div>
+
+            <div>
+              <label className="form-label">Last Name *</label>
+              <input
+                type="text"
+                value={formData.lastName}
+                onChange={(e) => setFormData(prev => ({ ...prev, lastName: e.target.value }))}
+                placeholder="e.g. TP"
+                className="form-input"
+                required
+              />
+            </div>
+          </div>
+
+          {buildFullName(formData) && (
+            <p className="text-[11px] text-slate-500 -mt-2">
+              Full Name on ID Card: <strong className="text-slate-800">{buildFullName(formData)}</strong>
+            </p>
+          )}
+
+          {/* Membership Type */}
           <div>
-            <label className="form-label">Full Name *</label>
-            <input
-              type="text"
-              value={formData.name}
-              onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-              placeholder="Your official full name"
+            <label className="form-label">Membership Type *</label>
+            <select
+              value={formData.membershipType}
+              onChange={(e) => setFormData(prev => ({ ...prev, membershipType: e.target.value }))}
               className="form-input"
               required
-            />
+            >
+              {MEMBERSHIP_TYPES.map((type) => (
+                <option key={type} value={type}>{type}</option>
+              ))}
+            </select>
           </div>
 
           {/* Locked Verified Email & Phone */}

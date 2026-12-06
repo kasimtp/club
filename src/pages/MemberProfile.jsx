@@ -7,6 +7,7 @@ import {
 } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
 import Avatar from '../components/ui/Avatar';
+import CopyButton from '../components/ui/CopyButton';
 import DigitalIdCard from '../components/ui/DigitalIdCard';
 import Button from '../components/ui/Button';
 import Chip from '../components/ui/Chip';
@@ -77,6 +78,7 @@ export default function MemberProfile() {
   };
 
   const displayMember = memberData || user;
+  const displayMembershipId = displayMember?.membershipId || displayMember?.membershipNumber || user?.membershipId || '';
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
@@ -99,8 +101,11 @@ export default function MemberProfile() {
               </span>
             </div>
             <p className="text-xs text-slate-500">{user.email}</p>
-            {user.membershipId && (
-              <p className="text-xs font-mono font-bold text-amber-600">{user.membershipId}</p>
+            {displayMembershipId && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <p className="text-xs font-mono font-bold text-amber-600">{displayMembershipId}</p>
+                <CopyButton value={displayMembershipId} />
+              </div>
             )}
           </div>
         </div>
@@ -146,6 +151,15 @@ export default function MemberProfile() {
           </h3>
 
           <div className="space-y-3 text-xs text-slate-700">
+            <div className="flex items-center justify-between py-2 border-b border-slate-100">
+              <span className="text-slate-400">Membership ID</span>
+              <div className="flex items-center gap-2">
+                <span className="font-mono font-bold text-amber-600">
+                  {displayMembershipId || 'Not assigned yet'}
+                </span>
+                {displayMembershipId && <CopyButton value={displayMembershipId} />}
+              </div>
+            </div>
             <div className="flex items-center justify-between py-2 border-b border-slate-100">
               <span className="text-slate-400">Mobile Phone</span>
               <span className="font-bold">{user.mobile || user.phone || 'Not provided'}</span>

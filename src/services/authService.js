@@ -14,6 +14,7 @@ import {
   signOut as firebaseSignOut,
 } from 'firebase/auth';
 import { store, useCloud, serverTimestamp } from './store';
+import { buildFullName } from '../utils/membershipId';
 
 const SESSION_KEY = 'universal_club_auth_user'; // cached session for instant UI; Firebase Auth is authoritative
 
@@ -192,18 +193,29 @@ export const authService = {
     const nowIso = new Date().toISOString();
     const photo = existing?.profilePhoto || fbUser.photoURL || '';
 
+    const fullName = buildFullName({
+      firstName: existing?.firstName || record?.firstName || '',
+      middleName: existing?.middleName || record?.middleName || '',
+      lastName: existing?.lastName || record?.lastName || '',
+      fullName: existing?.fullName || existing?.name || fbUser.displayName || 'Club Member',
+    });
+
     const profile = {
       id: uid,
       uid,
-      name: existing?.name || fbUser.displayName || 'Club Member',
-      fullName: existing?.fullName || fbUser.displayName || 'Club Member',
+      firstName: existing?.firstName ?? record?.firstName ?? '',
+      middleName: existing?.middleName ?? record?.middleName ?? '',
+      lastName: existing?.lastName ?? record?.lastName ?? '',
+      name: fullName,
+      fullName,
       email: email || existing?.email || '',
       profilePhoto: photo,
       photoURL: existing?.photoURL || photo,
       role: existing?.role === 'admin' ? 'admin' : 'user',
       accountStatus: existing?.accountStatus || 'active',
       membershipStatus,
-      membershipId: record?.membershipId || null,
+      membershipId: record?.membershipId || existing?.membershipId || null,
+      memberSerial: record?.memberSerial ?? existing?.memberSerial ?? null,
       updatedAt: nowIso,
       ...(existing ? {} : { createdAt: nowIso, createdAtServer: serverTimestamp() }),
     };
@@ -215,7 +227,28 @@ export const authService = {
 
   updateProfile: async (uid, profileData) => {
     const patch = { ...profileData, updatedAt: new Date().toISOString() };
+    // Never overwrite or regenerate immutable identity/membership fields on profile edit
     delete patch.memberData;
+    delete patch.membershipId;
+    delete patch.membershipNumber;
+    delete patch.memberSerial;
+    delete patch.role;
+    delete patch.uid;
+    delete patch.id;
+
+    if (patch.firstName !== undefined || patch.lastName !== undefined || patch.name !== undefined) {
+      const fullName = buildFullName({
+        firstName: patch.firstName || '',
+        middleName: patch.middleName || '',
+        lastName: patch.lastName || '',
+        fullName: patch.fullName || patch.name || '',
+      });
+      if (fullName) {
+        patch.fullName = fullName;
+        patch.name = fullName;
+      }
+    }
+
     await store.set('users', uid, patch, { merge: true });
     const updated = { ...(authService.getCurrentUser() || {}), ...patch };
     saveSession(updated);

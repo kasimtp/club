@@ -3,7 +3,7 @@ import React from 'react';
 import { Link } from 'react-router-dom';
 import { FiMapPin, FiInstagram, FiFacebook, FiArrowUpRight } from 'react-icons/fi';
 import { useClubData } from '../context/ClubDataContext';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 
 // Instagram story highlights + recent posts
 const MILESTONES = [

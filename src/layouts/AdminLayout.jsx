@@ -8,7 +8,7 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useClubData } from '../context/ClubDataContext';
 import Avatar from '../components/ui/Avatar';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 
 const PAGE_TITLES = {
   dashboard: ['Overview', 'Dashboard'],

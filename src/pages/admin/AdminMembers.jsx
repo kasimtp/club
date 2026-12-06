@@ -1,8 +1,8 @@
 // Admin Members Directory & Manual Record Management Page
 import React, { useState, useEffect } from 'react';
-import { 
-  FiSearch, FiPlus, FiRefreshCw, FiLink, FiEye, 
-  FiAward, FiCalendar, FiUser, FiCheckCircle, FiClock 
+import {
+  FiSearch, FiPlus, FiRefreshCw, FiLink, FiEye,
+  FiAward, FiUser, FiCheckCircle, FiEdit2, FiLock
 } from 'react-icons/fi';
 import { useClubData } from '../../context/ClubDataContext';
 import { authService } from '../../services/authService';
@@ -10,19 +10,29 @@ import Avatar from '../../components/ui/Avatar';
 import Chip from '../../components/ui/Chip';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
+import CopyButton from '../../components/ui/CopyButton';
 import DigitalIdCard from '../../components/ui/DigitalIdCard';
 import { uploadMedia } from '../../services/uploadService';
+import {
+  buildFullName,
+  splitFullName,
+  extractNameInitials,
+  extractPhoneLast3,
+  MEMBERSHIP_TYPES,
+} from '../../utils/membershipId';
 
 export default function AdminMembers() {
-  const { 
-    members, renewMemberRecord, addManualMember, 
-    linkMember, unlinkMember 
+  const {
+    members, renewMemberRecord, addManualMember, editMember,
+    linkMember, unlinkMember
   } = useClubData();
 
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState('All');
   const [selectedMember, setSelectedMember] = useState(null);
   const [isAddOpen, setIsAddOpen] = useState(false);
+  const [editingMember, setEditingMember] = useState(null);
+  const [savingEdit, setSavingEdit] = useState(false);
   const [isLinkOpen, setIsLinkOpen] = useState(false);
   const [memberToLink, setMemberToLink] = useState(null);
   const [allUsers, setAllUsers] = useState([]);
@@ -31,9 +41,12 @@ export default function AdminMembers() {
   // Manual record form
   const [addForm, setAddForm] = useState({
     membershipNumber: '',
-    name: '',
+    firstName: '',
+    middleName: '',
+    lastName: '',
     email: '',
     phone: '',
+    membershipType: 'Member',
     dateOfBirth: '',
     gender: 'Male',
     bloodGroup: 'O+',
@@ -42,6 +55,20 @@ export default function AdminMembers() {
     photoURL: ''
   });
   const [savingMember, setSavingMember] = useState(false);
+
+  const [editForm, setEditForm] = useState({
+    firstName: '',
+    middleName: '',
+    lastName: '',
+    email: '',
+    phone: '',
+    membershipType: 'Member',
+    dateOfBirth: '',
+    gender: 'Male',
+    bloodGroup: 'O+',
+    address: '',
+    photoURL: ''
+  });
 
   useEffect(() => {
     authService.getAllUsers().then(setAllUsers);
@@ -85,20 +112,35 @@ export default function AdminMembers() {
 
   const handleAddSubmit = async (e) => {
     e.preventDefault();
-    if (!addForm.name.trim() || !addForm.email.trim()) {
-      alert('Name and email are required.');
+    if (savingMember) return;
+    if (!addForm.firstName.trim() || !addForm.lastName.trim() || !addForm.phone.trim()) {
+      alert('First Name, Last Name, and Phone Number are required.');
       return;
+    }
+
+    const fullName = buildFullName(addForm);
+    if (!addForm.membershipNumber.trim()) {
+      try {
+        extractNameInitials(fullName);
+        extractPhoneLast3(addForm.phone);
+      } catch (err) {
+        alert(err.message);
+        return;
+      }
     }
 
     setSavingMember(true);
     try {
-      await addManualMember(addForm, 'Admin');
+      await addManualMember({ ...addForm, fullName, name: fullName }, 'Admin');
       setIsAddOpen(false);
       setAddForm({
         membershipNumber: '',
-        name: '',
+        firstName: '',
+        middleName: '',
+        lastName: '',
         email: '',
         phone: '',
+        membershipType: 'Member',
         dateOfBirth: '',
         gender: 'Male',
         bloodGroup: 'O+',
@@ -108,6 +150,41 @@ export default function AdminMembers() {
       });
     } finally {
       setSavingMember(false);
+    }
+  };
+
+  const openEditModal = (member) => {
+    const parsed = splitFullName(member.fullName || member.name || '');
+    setEditForm({
+      firstName: member.firstName || parsed.firstName || '',
+      middleName: member.middleName ?? parsed.middleName ?? '',
+      lastName: member.lastName || parsed.lastName || '',
+      email: member.email || '',
+      phone: member.phone || member.mobile || '',
+      membershipType: member.membershipType || 'Member',
+      dateOfBirth: member.dateOfBirth || '',
+      gender: member.gender || 'Male',
+      bloodGroup: member.bloodGroup || 'O+',
+      address: member.address || '',
+      photoURL: member.photoURL || member.profilePhoto || '',
+    });
+    setEditingMember(member);
+  };
+
+  const handleEditSubmit = async (e) => {
+    e.preventDefault();
+    if (savingEdit || !editingMember) return;
+    if (!editForm.firstName.trim() || !editForm.lastName.trim() || !editForm.phone.trim()) {
+      alert('First Name, Last Name, and Phone Number are required.');
+      return;
+    }
+    setSavingEdit(true);
+    try {
+      const fullName = buildFullName(editForm);
+      await editMember(editingMember.id, { ...editForm, fullName, name: fullName });
+      setEditingMember(null);
+    } finally {
+      setSavingEdit(false);
     }
   };
 
@@ -192,10 +269,15 @@ export default function AdminMembers() {
                   return (
                     <tr key={m.id} className="hover:bg-white/50 transition-colors">
                       <td className="py-3.5 pr-3 flex items-center gap-3">
-                        <Avatar src={m.photoURL || m.profilePhoto} name={m.name} size="md" />
+                        <Avatar src={m.photoURL || m.profilePhoto} name={m.name || m.fullName} size="md" />
                         <div>
-                          <span className="font-bold text-ink block">{m.name || m.fullName}</span>
-                          <span className="font-mono font-bold text-ember text-[10px]">{m.membershipId || 'No ID'}</span>
+                          <span className="font-bold text-ink block">{m.fullName || m.name}</span>
+                          <div className="flex items-center gap-1.5 mt-0.5">
+                            <span className="font-mono font-bold text-ember text-[10px]">
+                              {m.membershipId || 'No ID'}
+                            </span>
+                            {m.membershipId && <CopyButton value={m.membershipId} />}
+                          </div>
                         </div>
                       </td>
                       <td className="py-3.5 pr-3">
@@ -241,6 +323,15 @@ export default function AdminMembers() {
                             title="View Digital Pass"
                           >
                             <FiEye />
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(m)}
+                            className="p-1.5 rounded-lg bg-white/70 hover:bg-white text-ink transition-colors"
+                            title="Edit Member Details"
+                          >
+                            <FiEdit2 />
                           </button>
 
                           <button
@@ -324,23 +415,35 @@ export default function AdminMembers() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
-              <label className="form-label">Membership ID (e.g. CLUB-000001)</label>
+              <label className="form-label">First Name *</label>
               <input
                 type="text"
-                value={addForm.membershipNumber}
-                onChange={(e) => setAddForm(prev => ({ ...prev, membershipNumber: e.target.value }))}
-                placeholder="Leave blank for auto ID"
+                value={addForm.firstName}
+                onChange={(e) => setAddForm(prev => ({ ...prev, firstName: e.target.value }))}
+                placeholder="e.g. Rafi"
+                className="form-input text-xs"
+                required
+              />
+            </div>
+            <div>
+              <label className="form-label">Middle Name</label>
+              <input
+                type="text"
+                value={addForm.middleName}
+                onChange={(e) => setAddForm(prev => ({ ...prev, middleName: e.target.value }))}
+                placeholder="Optional"
                 className="form-input text-xs"
               />
             </div>
             <div>
-              <label className="form-label">Full Name *</label>
+              <label className="form-label">Last Name *</label>
               <input
                 type="text"
-                value={addForm.name}
-                onChange={(e) => setAddForm(prev => ({ ...prev, name: e.target.value }))}
+                value={addForm.lastName}
+                onChange={(e) => setAddForm(prev => ({ ...prev, lastName: e.target.value }))}
+                placeholder="e.g. Aliyar"
                 className="form-input text-xs"
                 required
               />
@@ -349,22 +452,48 @@ export default function AdminMembers() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="form-label">Email Address *</label>
+              <label className="form-label">Membership ID (Optional)</label>
+              <input
+                type="text"
+                value={addForm.membershipNumber}
+                onChange={(e) => setAddForm(prev => ({ ...prev, membershipNumber: e.target.value }))}
+                placeholder="Blank = auto UASC ID"
+                className="form-input text-xs"
+              />
+            </div>
+            <div>
+              <label className="form-label">Membership Type</label>
+              <select
+                value={addForm.membershipType}
+                onChange={(e) => setAddForm(prev => ({ ...prev, membershipType: e.target.value }))}
+                className="form-input text-xs"
+              >
+                {MEMBERSHIP_TYPES.map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="form-label">Email Address</label>
               <input
                 type="email"
                 value={addForm.email}
                 onChange={(e) => setAddForm(prev => ({ ...prev, email: e.target.value }))}
                 className="form-input text-xs"
-                required
               />
             </div>
             <div>
-              <label className="form-label">Phone Number</label>
+              <label className="form-label">Phone Number *</label>
               <input
                 type="tel"
                 value={addForm.phone}
                 onChange={(e) => setAddForm(prev => ({ ...prev, phone: e.target.value }))}
+                placeholder="e.g. 987654301"
                 className="form-input text-xs"
+                required
               />
             </div>
           </div>
@@ -402,6 +531,133 @@ export default function AdminMembers() {
             </Button>
           </div>
         </form>
+      </Modal>
+
+      {/* Edit Member Details Modal (Membership ID is immutable) */}
+      <Modal
+        isOpen={Boolean(editingMember)}
+        onClose={() => setEditingMember(null)}
+        title="Edit Member Details"
+        maxWidth="max-w-lg"
+      >
+        {editingMember && (
+          <form onSubmit={handleEditSubmit} className="space-y-4 text-left">
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1">
+                  <FiLock className="text-xs" /> Permanent Membership ID
+                </span>
+                <p className="font-mono font-bold text-xs text-slate-900 mt-0.5">
+                  {editingMember.membershipId || 'Not assigned'}
+                </p>
+                <p className="text-[10px] text-amber-800/80 mt-0.5">
+                  Never regenerated when changing name or phone number.
+                </p>
+              </div>
+              {editingMember.membershipId && <CopyButton value={editingMember.membershipId} />}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="form-label">First Name *</label>
+                <input
+                  type="text"
+                  value={editForm.firstName}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, firstName: e.target.value }))}
+                  className="form-input text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">Middle Name</label>
+                <input
+                  type="text"
+                  value={editForm.middleName}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, middleName: e.target.value }))}
+                  className="form-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="form-label">Last Name *</label>
+                <input
+                  type="text"
+                  value={editForm.lastName}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, lastName: e.target.value }))}
+                  className="form-input text-xs"
+                  required
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="form-label">Phone Number *</label>
+                <input
+                  type="tel"
+                  value={editForm.phone}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, phone: e.target.value }))}
+                  className="form-input text-xs"
+                  required
+                />
+              </div>
+              <div>
+                <label className="form-label">Membership Type</label>
+                <select
+                  value={editForm.membershipType}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, membershipType: e.target.value }))}
+                  className="form-input text-xs"
+                >
+                  {MEMBERSHIP_TYPES.map((type) => (
+                    <option key={type} value={type}>{type}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="form-label">Email Address</label>
+                <input
+                  type="email"
+                  value={editForm.email}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, email: e.target.value }))}
+                  className="form-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="form-label">Gender</label>
+                <select
+                  value={editForm.gender}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, gender: e.target.value }))}
+                  className="form-input text-xs"
+                >
+                  <option>Male</option>
+                  <option>Female</option>
+                  <option>Other</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="form-label">Address</label>
+              <textarea
+                value={editForm.address}
+                onChange={(e) => setEditForm(prev => ({ ...prev, address: e.target.value }))}
+                rows={2}
+                className="form-textarea text-xs"
+              />
+            </div>
+
+            <div className="pt-2 flex justify-end gap-2">
+              <Button variant="outline" size="sm" type="button" onClick={() => setEditingMember(null)}>
+                Cancel
+              </Button>
+              <Button variant="primary" size="sm" type="submit" loading={savingEdit}>
+                Save Changes
+              </Button>
+            </div>
+          </form>
+        )}
       </Modal>
 
       {/* Link Account Modal */}

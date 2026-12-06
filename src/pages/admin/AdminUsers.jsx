@@ -6,6 +6,7 @@ import Avatar from '../../components/ui/Avatar';
 import Chip from '../../components/ui/Chip';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
+import CopyButton from '../../components/ui/CopyButton';
 
 export default function AdminUsers() {
   const [users, setUsers] = useState([]);
@@ -175,9 +176,12 @@ export default function AdminUsers() {
                 <span className="text-ink-subtle">Blood Group</span>
                 <span className="font-bold text-rose-500">{selectedUser.bloodGroup || '—'}</span>
               </div>
-              <div className="flex justify-between py-1">
+              <div className="flex justify-between items-center py-1">
                 <span className="text-ink-subtle">Membership ID</span>
-                <span className="font-mono font-bold text-ember">{selectedUser.membershipId || 'None'}</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-mono font-bold text-ember">{selectedUser.membershipId || 'None'}</span>
+                  {selectedUser.membershipId && <CopyButton value={selectedUser.membershipId} />}
+                </div>
               </div>
             </div>
 

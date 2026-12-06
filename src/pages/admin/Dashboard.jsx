@@ -21,7 +21,18 @@ export default function Dashboard() {
   
   const [usersCount, setUsersCount] = useState(0);
   const [selectedRequest, setSelectedRequest] = useState(null);
+  const [processingId, setProcessingId] = useState(null);
   const navigate = useNavigate();
+
+  const handleRequestAction = async (fn, id) => {
+    if (processingId) return;
+    setProcessingId(id);
+    try {
+      await fn(id, 'Admin');
+    } finally {
+      setProcessingId(null);
+    }
+  };
 
   useEffect(() => {
     authService.getAllUsers().then(u => setUsersCount(u.length));
@@ -206,16 +217,18 @@ export default function Dashboard() {
                           <>
                             <button
                               type="button"
-                              onClick={() => approveRequest(req.id, 'Admin')}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[10px] transition-all flex items-center gap-1"
+                              disabled={processingId === req.id}
+                              onClick={() => handleRequestAction(approveRequest, req.id)}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[10px] transition-all flex items-center gap-1"
                             >
                               <FiCheck /> Approve
                             </button>
 
                             <button
                               type="button"
-                              onClick={() => rejectRequest(req.id, 'Admin')}
-                              className="px-2.5 py-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-700 font-bold text-[10px] transition-all"
+                              disabled={processingId === req.id}
+                              onClick={() => handleRequestAction(rejectRequest, req.id)}
+                              className="px-2.5 py-1 rounded-lg bg-red-100 hover:bg-red-200 disabled:opacity-50 text-red-700 font-bold text-[10px] transition-all"
                             >
                               <FiX />
                             </button>
@@ -322,8 +335,9 @@ export default function Dashboard() {
                 <Button
                   variant="primary"
                   size="md"
+                  loading={processingId === selectedRequest.id}
                   onClick={async () => {
-                    await approveRequest(selectedRequest.id, 'Admin');
+                    await handleRequestAction(approveRequest, selectedRequest.id);
                     setSelectedRequest(null);
                   }}
                 >

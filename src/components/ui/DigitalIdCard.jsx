@@ -1,12 +1,14 @@
 import React from 'react';
 import { FiShield, FiCalendar, FiDroplet, FiPrinter, FiCheckCircle } from 'react-icons/fi';
-import clubLogo from '../../assets/club-logo.webp';
+import clubLogo from '../../assets/club-logo.png';
+import CopyButton from './CopyButton';
+import { buildFullName } from '../../utils/membershipId';
 
 export default function DigitalIdCard({ member }) {
   if (!member) return null;
 
-  const membershipId = member.membershipId || member.membershipNumber || 'CLUB-000001';
-  const name = member.fullName || member.name || 'Club Member';
+  const membershipId = member.membershipId || member.membershipNumber || '';
+  const name = buildFullName(member) || 'Club Member';
   const photo = member.photoURL || member.profilePhoto || 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=400&q=80';
   const bloodGroup = member.bloodGroup || 'O+';
   const dob = member.dateOfBirth || member.dob || '—';
@@ -81,10 +83,13 @@ export default function DigitalIdCard({ member }) {
             </h3>
             
             {/* Membership ID Number Banner */}
-            <div className="inline-block px-3 py-1 rounded-lg bg-white/10 border border-white/15">
-              <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
-                {membershipId}
-              </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="inline-block px-3 py-1 rounded-lg bg-white/10 border border-white/15">
+                <span className="text-xs font-mono font-black text-amber-400 tracking-wider">
+                  {membershipId || 'Pending ID'}
+                </span>
+              </div>
+              {membershipId && <CopyButton value={membershipId} variant="dark" />}
             </div>
 
             <div className="grid grid-cols-2 gap-x-2 gap-y-1 pt-1 text-[11px] text-slate-300">

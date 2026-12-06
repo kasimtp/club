@@ -146,6 +146,9 @@ export const ClubDataProvider = ({ children }) => {
     addManualMember: (formData, adminName) =>
       run(() => memberService.addExistingMember(formData, adminName),
         (m) => `Member ${m.membershipId} record created!`, 'Failed to add member'),
+    editMember: (id, formData) =>
+      run(() => memberService.updateMember(id, formData),
+        'Member details updated (Membership ID preserved).', 'Failed to update member'),
     linkMember: (id, targetUser) =>
       run(() => memberService.linkMemberToUser(id, targetUser),
         `Account linked to ${targetUser.email || targetUser.name}!`, 'Failed to link account'),

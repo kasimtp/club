@@ -6,7 +6,7 @@ import { useAuth } from '../context/AuthContext';
 import { useCloud } from '../services/store';
 import { TEST_ADMIN, testAdminEnabled } from '../services/authService';
 import Button from '../components/ui/Button';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 
 export default function AdminLogin() {
   const { loginAdmin, isAdmin } = useAuth();

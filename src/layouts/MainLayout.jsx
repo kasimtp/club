@@ -10,7 +10,7 @@ import { useAuth } from '../context/AuthContext';
 import { useClubData } from '../context/ClubDataContext';
 import Avatar from '../components/ui/Avatar';
 import BottomTabBar from '../components/ui/BottomTabBar';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 
 export default function MainLayout() {
   const { user, isAdmin, isMember, logout } = useAuth();

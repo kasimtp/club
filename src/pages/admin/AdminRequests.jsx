@@ -1,17 +1,29 @@
 // Admin Applications Queue Page
 import React, { useState } from 'react';
-import { FiSearch, FiCheck, FiX, FiEye, FiFileText, FiCalendar, FiDroplet } from 'react-icons/fi';
+import { FiSearch, FiCheck, FiX, FiEye, FiFileText } from 'react-icons/fi';
 import { useClubData } from '../../context/ClubDataContext';
 import Avatar from '../../components/ui/Avatar';
 import Chip from '../../components/ui/Chip';
 import Button from '../../components/ui/Button';
 import Modal from '../../components/ui/Modal';
+import CopyButton from '../../components/ui/CopyButton';
 
 export default function AdminRequests() {
   const { requests, approveRequest, rejectRequest } = useClubData();
   const [searchQuery, setSearchQuery] = useState('');
   const [activeTab, setActiveTab] = useState('Pending');
   const [selectedReq, setSelectedReq] = useState(null);
+  const [processingId, setProcessingId] = useState(null);
+
+  const handleAction = async (fn, id) => {
+    if (processingId) return;
+    setProcessingId(id);
+    try {
+      await fn(id, 'Admin');
+    } finally {
+      setProcessingId(null);
+    }
+  };
 
   const tabs = ['Pending', 'Approved', 'Rejected', 'All'];
 
@@ -112,9 +124,12 @@ export default function AdminRequests() {
                     </td>
                     <td className="py-3.5 pr-3">
                       {req.membershipId ? (
-                        <span className="font-mono font-bold text-ember bg-ember-soft px-2 py-0.5 rounded-md text-[11px]">
-                          {req.membershipId}
-                        </span>
+                        <div className="inline-flex items-center gap-1.5">
+                          <span className="font-mono font-bold text-ember bg-ember-soft px-2 py-0.5 rounded-md text-[11px]">
+                            {req.membershipId}
+                          </span>
+                          <CopyButton value={req.membershipId} />
+                        </div>
                       ) : (
                         <span className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
                           req.status === 'approved' ? 'bg-emerald-100 text-emerald-800' : req.status === 'pending' ? 'bg-ember-soft text-ember' : 'bg-white/70 text-ink-muted'
@@ -137,16 +152,18 @@ export default function AdminRequests() {
                           <>
                             <button
                               type="button"
-                              onClick={() => approveRequest(req.id, 'Admin')}
-                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[11px] transition-all flex items-center gap-1"
+                              disabled={processingId === req.id}
+                              onClick={() => handleAction(approveRequest, req.id)}
+                              className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white font-bold text-[11px] transition-all flex items-center gap-1"
                             >
                               <FiCheck /> Approve
                             </button>
 
                             <button
                               type="button"
-                              onClick={() => rejectRequest(req.id, 'Admin')}
-                              className="p-1 rounded-lg bg-red-100 hover:bg-red-200 text-red-600 transition-colors"
+                              disabled={processingId === req.id}
+                              onClick={() => handleAction(rejectRequest, req.id)}
+                              className="p-1 rounded-lg bg-red-100 hover:bg-red-200 disabled:opacity-50 text-red-600 transition-colors"
                               title="Reject Application"
                             >
                               <FiX className="text-base" />
@@ -192,6 +209,17 @@ export default function AdminRequests() {
 
             <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-white/60 border border-white">
               <div>
+                <span className="text-[10px] uppercase font-bold text-ink-subtle block">Membership Type</span>
+                <span className="font-bold">{selectedReq.membershipType || 'Member'}</span>
+              </div>
+              <div>
+                <span className="text-[10px] uppercase font-bold text-ink-subtle block">Membership ID</span>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="font-mono font-bold text-ember">{selectedReq.membershipId || 'Pending Approval'}</span>
+                  {selectedReq.membershipId && <CopyButton value={selectedReq.membershipId} />}
+                </div>
+              </div>
+              <div>
                 <span className="text-[10px] uppercase font-bold text-ink-subtle block">DOB</span>
                 <span className="font-bold">{selectedReq.dateOfBirth || '—'}</span>
               </div>
@@ -226,8 +254,9 @@ export default function AdminRequests() {
                   <Button
                     variant="danger"
                     size="sm"
+                    disabled={processingId === selectedReq.id}
                     onClick={async () => {
-                      await rejectRequest(selectedReq.id, 'Admin');
+                      await handleAction(rejectRequest, selectedReq.id);
                       setSelectedReq(null);
                     }}
                   >
@@ -237,8 +266,9 @@ export default function AdminRequests() {
                   <Button
                     variant="primary"
                     size="sm"
+                    loading={processingId === selectedReq.id}
                     onClick={async () => {
-                      await approveRequest(selectedReq.id, 'Admin');
+                      await handleAction(approveRequest, selectedReq.id);
                       setSelectedReq(null);
                     }}
                   >

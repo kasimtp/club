@@ -16,7 +16,7 @@ import Button from '../components/ui/Button';
 import Chip from '../components/ui/Chip';
 import Modal from '../components/ui/Modal';
 import MediaPlaceholder from '../components/ui/MediaPlaceholder';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 
 // Activity tiles: abstract pastel gradients (like the reference's Music / Move / Sleep cards)
 const ACTIVITY_TILES = {

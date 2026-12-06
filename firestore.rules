@@ -42,19 +42,31 @@ service cloud.firestore {
         || (signedIn() && (resource.data.userId == request.auth.uid || id == 'mem_' + request.auth.uid));
 
       // STRICT: Only authenticated users can submit a pending application for themselves.
-      // Validates userId matches auth UID, email matches Firebase token email, and status is pending.
+      // Normal users cannot set or forge a membershipId or memberSerial.
       allow create: if isAdmin()
         || (signedIn()
             && request.resource.data.userId == request.auth.uid
             && request.resource.data.email == request.auth.token.email.lower()
-            && request.resource.data.status == 'pending');
+            && request.resource.data.status == 'pending'
+            && (!('membershipId' in request.resource.data) || request.resource.data.membershipId == null)
+            && (!('memberSerial' in request.resource.data) || request.resource.data.memberSerial == null));
 
-      // Only admins can approve, reject, renew, update or delete member records.
-      allow update: if isAdmin();
+      // Only admins can approve, reject, renew, or edit member records.
+      // A rejected applicant may re-submit their own pending application without setting an ID/serial.
+      allow update: if isAdmin()
+        || (signedIn()
+            && resource.data.userId == request.auth.uid
+            && resource.data.status == 'rejected'
+            && request.resource.data.userId == request.auth.uid
+            && request.resource.data.email == request.auth.token.email.lower()
+            && request.resource.data.status == 'pending'
+            && (!('membershipId' in request.resource.data) || request.resource.data.membershipId == null)
+            && (!('memberSerial' in request.resource.data) || request.resource.data.memberSerial == null));
+
       allow delete: if isAdmin();
     }
 
-    // Membership number counter: only admins atomically issue numbers
+    // Membership serial counter: only admins atomically reserve sequential serial numbers
     match /counters/{id} {
       allow read, write: if isAdmin();
     }

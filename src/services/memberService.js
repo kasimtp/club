@@ -1,13 +1,21 @@
 // Membership Service — Firestore `members` + `counters/membershipCounter`
 //
-// Every application requires Google Authentication and is saved directly to `members/mem_{userId}`
-// with status 'pending'.
-// Approval by an admin generates a sequential CLUB-XXXXXX ID, sets a 1-year expiry,
-// and updates both `members` and `users/{uid}`.
+// Membership ID Format: UASC-[INITIALS]-[PHONE LAST 3 DIGITS]-M[SERIAL NUMBER]
+// Serial numbers are reserved atomically via Firestore transactions on `counters/membershipCounter`
+// and are NEVER regenerated when editing member details.
 
 import { db } from '../config/firebase';
 import { doc, runTransaction } from 'firebase/firestore';
 import { store, useCloud, serverTimestamp } from './store';
+import {
+  buildFullName,
+  splitFullName,
+  extractNameInitials,
+  extractPhoneLast3,
+  formatMembershipId,
+} from '../utils/membershipId';
+
+export { buildFullName, splitFullName, extractNameInitials, extractPhoneLast3, formatMembershipId };
 
 const MEMBERS = 'members';
 const USERS = 'users';
@@ -22,27 +30,16 @@ export function calculateOneYearExpiry(baseDate = new Date()) {
   return date.toISOString();
 }
 
-const formatMembershipId = (n) => `CLUB-${String(n).padStart(6, '0')}`;
-
-/** Atomically reserves the next CLUB-XXXXXX number */
-async function nextMembershipId() {
-  if (useCloud) {
-    const ref = doc(db, ...COUNTER_DOC);
-    const next = await runTransaction(db, async (tx) => {
-      const snap = await tx.get(ref);
-      const n = (snap.exists() ? Number(snap.data().currentNumber) || 0 : 0) + 1;
-      tx.set(ref, { currentNumber: n }, { merge: true });
-      return n;
-    });
-    return formatMembershipId(next);
-  }
-  const n = Number(localStorage.getItem(LOCAL_COUNTER_KEY) || 0) + 1;
-  localStorage.setItem(LOCAL_COUNTER_KEY, String(n));
-  return formatMembershipId(n);
-}
-
 const norm = (s) => String(s || '').toLowerCase().trim();
 const digits = (s) => String(s || '').replace(/\D/g, '');
+
+function nextLocalSerial() {
+  const existing = store.list ? null : null; // localStorage synchronous counter
+  void existing;
+  const n = Number(localStorage.getItem(LOCAL_COUNTER_KEY) || 0) + 1;
+  localStorage.setItem(LOCAL_COUNTER_KEY, String(n));
+  return n;
+}
 
 /** Mirrors membership state onto the linked user's profile (users/{uid}) */
 async function syncLinkedUser(userId, patch) {
@@ -71,13 +68,13 @@ export const memberService = {
       .sort((a, b) => String(b.appliedAt || '').localeCompare(String(a.appliedAt || ''))),
 
   /**
-   * Public "verify a member" lookup by exact membership ID, email or phone.
+   * Public "verify a member" lookup by exact membership ID (UASC-... / CLUB-...), email, or phone.
    * Queries only the matching document instead of downloading the whole member list.
    */
   lookup: async (rawQuery) => {
     const q = String(rawQuery || '').trim();
     if (!q) return null;
-    const attempts = /^club-/i.test(q)
+    const attempts = /^(uasc|club)-/i.test(q)
       ? [['membershipId', q.toUpperCase()], ['membershipNumber', q.toUpperCase()]]
       : q.includes('@')
         ? [['email', q.toLowerCase()]]
@@ -107,6 +104,22 @@ export const memberService = {
       throw new Error('A valid email address is required from your authenticated Google account.');
     }
 
+    const firstName = String(formData.firstName || '').trim();
+    const middleName = String(formData.middleName || '').trim();
+    const lastName = String(formData.lastName || '').trim();
+    const fullName = buildFullName({
+      firstName,
+      middleName,
+      lastName,
+      fullName: formData.fullName,
+      name: formData.name,
+    });
+    const phone = digits(formData.phone || formData.mobile);
+
+    // Validate name and phone upfront so ID generation on approval will always succeed cleanly
+    extractNameInitials(fullName);
+    extractPhoneLast3(phone);
+
     // Targeted check: ensure user doesn't already have an active/pending application
     const existing = await store.get(MEMBERS, docId);
     if (existing) {
@@ -119,18 +132,21 @@ export const memberService = {
     }
 
     const nowIso = new Date().toISOString();
-    const name = (formData.name || formData.fullName || currentUser.displayName || '').trim();
     const photo = formData.photoURL || formData.profilePhoto || currentUser.photoURL || DEFAULT_PHOTO;
+    const membershipType = String(formData.membershipType || 'Member').trim() || 'Member';
 
     const application = {
       id: docId,
       documentId: docId,
       userId,
-      name,
-      fullName: name,
+      firstName,
+      middleName,
+      lastName,
+      fullName,
+      name: fullName,
       email: normalizedEmail,
-      phone: digits(formData.phone || formData.mobile),
-      mobile: digits(formData.phone || formData.mobile),
+      phone,
+      mobile: phone,
       dateOfBirth: formData.dateOfBirth || formData.dob || '',
       gender: formData.gender || 'Male',
       bloodGroup: formData.bloodGroup || '',
@@ -142,7 +158,8 @@ export const memberService = {
       status: 'pending',
       membershipId: null,
       membershipNumber: null,
-      membershipType: '1 Year Membership',
+      memberSerial: null,
+      membershipType,
       appliedAt: nowIso,
       createdAt: nowIso,
       updatedAt: nowIso,
@@ -151,39 +168,130 @@ export const memberService = {
     };
 
     await store.set(MEMBERS, docId, application);
-    await syncLinkedUser(userId, { membershipStatus: 'pending' });
+    await syncLinkedUser(userId, {
+      membershipStatus: 'pending',
+      firstName,
+      middleName,
+      lastName,
+      fullName,
+      name: fullName,
+      phone,
+      mobile: phone,
+    });
     return application;
   },
 
   /**
-   * Approve a pending application.
-   * Atomically assigns the next sequential CLUB-XXXXXX ID, sets 1-year expiry,
-   * and updates both `members/{id}` and `users/{userId}`.
+   * Approve a pending application inside an atomic Firestore transaction.
+   * Reserves the next unique serial from `counters/membershipCounter`, generates
+   * `UASC-[INITIALS]-[PHONE3]-M[SERIAL]` ONLY if the member does not already have one,
+   * sets 1-year expiry, and updates both `members/{id}` and `users/{userId}`.
    */
   approveApplication: async (memberDocId, adminName = 'Administrator') => {
-    const application = await store.get(MEMBERS, memberDocId);
-    if (!application) throw new Error('Application not found.');
+    let result;
 
-    const membershipId = application.membershipId || (await nextMembershipId());
-    const now = new Date();
-    const patch = {
-      status: 'approved',
-      membershipId,
-      membershipNumber: membershipId,
-      membershipType: '1 Year Membership',
-      joiningDate: now.toISOString(),
-      expiryDate: calculateOneYearExpiry(now),
-      approvedAt: now.toISOString(),
-      approvedBy: adminName,
-      rejectedAt: null,
-      updatedAt: now.toISOString(),
-    };
+    if (useCloud) {
+      const memberRef = doc(db, MEMBERS, memberDocId);
+      const counterRef = doc(db, ...COUNTER_DOC);
 
-    await store.update(MEMBERS, memberDocId, patch);
-    if (application.userId) {
-      await syncLinkedUser(application.userId, { membershipStatus: 'approved', membershipId });
+      result = await runTransaction(db, async (tx) => {
+        const [memberSnap, counterSnap] = await Promise.all([
+          tx.get(memberRef),
+          tx.get(counterRef),
+        ]);
+
+        if (!memberSnap.exists()) throw new Error('Application not found.');
+        const application = { ...memberSnap.data(), id: memberSnap.id };
+
+        // Never regenerate an already-assigned Membership ID (guards against concurrent clicks)
+        if (application.membershipId) {
+          if (application.status === 'approved') return application;
+          const now = new Date();
+          const patch = {
+            status: 'approved',
+            joiningDate: application.joiningDate || now.toISOString(),
+            expiryDate: application.expiryDate || calculateOneYearExpiry(now),
+            approvedAt: now.toISOString(),
+            approvedBy: adminName,
+            rejectedAt: null,
+            updatedAt: now.toISOString(),
+            updatedAtServer: serverTimestamp(),
+          };
+          tx.update(memberRef, patch);
+          return { ...application, ...patch };
+        }
+
+        const fullName = buildFullName(application);
+        const phone = digits(application.phone || application.mobile);
+        const nextSerial = (counterSnap.exists() ? Number(counterSnap.data().currentNumber) || 0 : 0) + 1;
+        const membershipId = formatMembershipId({ fullName, phone, serial: nextSerial });
+
+        const now = new Date();
+        const patch = {
+          status: 'approved',
+          fullName,
+          name: fullName,
+          membershipId,
+          membershipNumber: membershipId,
+          memberSerial: nextSerial,
+          membershipType: application.membershipType || 'Member',
+          joiningDate: now.toISOString(),
+          expiryDate: calculateOneYearExpiry(now),
+          approvedAt: now.toISOString(),
+          approvedBy: adminName,
+          rejectedAt: null,
+          updatedAt: now.toISOString(),
+          updatedAtServer: serverTimestamp(),
+        };
+
+        tx.set(counterRef, { currentNumber: nextSerial }, { merge: true });
+        tx.update(memberRef, patch);
+        return { ...application, ...patch };
+      });
+    } else {
+      const application = await store.get(MEMBERS, memberDocId);
+      if (!application) throw new Error('Application not found.');
+
+      const now = new Date();
+      let membershipId = application.membershipId;
+      let memberSerial = application.memberSerial ?? null;
+      const fullName = buildFullName(application);
+
+      if (!membershipId) {
+        const phone = digits(application.phone || application.mobile);
+        memberSerial = nextLocalSerial();
+        membershipId = formatMembershipId({ fullName, phone, serial: memberSerial });
+      }
+
+      const patch = {
+        status: 'approved',
+        fullName,
+        name: fullName,
+        membershipId,
+        membershipNumber: membershipId,
+        memberSerial,
+        membershipType: application.membershipType || 'Member',
+        joiningDate: application.joiningDate || now.toISOString(),
+        expiryDate: application.expiryDate || calculateOneYearExpiry(now),
+        approvedAt: now.toISOString(),
+        approvedBy: adminName,
+        rejectedAt: null,
+        updatedAt: now.toISOString(),
+      };
+
+      await store.update(MEMBERS, memberDocId, patch);
+      result = { ...application, ...patch };
     }
-    return { ...application, ...patch };
+
+    if (result.userId) {
+      await syncLinkedUser(result.userId, {
+        membershipStatus: 'approved',
+        membershipId: result.membershipId,
+        memberSerial: result.memberSerial ?? null,
+      });
+    }
+
+    return result;
   },
 
   /**
@@ -204,7 +312,7 @@ export const memberService = {
   },
 
   /**
-   * Extend membership validity by 1 full year.
+   * Extend membership validity by 1 full year without modifying Membership ID or serial.
    */
   renewMember: async (memberDocId) => {
     const member = await store.get(MEMBERS, memberDocId);
@@ -217,40 +325,57 @@ export const memberService = {
 
     await store.update(MEMBERS, memberDocId, patch);
     if (member.userId) {
-      await syncLinkedUser(member.userId, { membershipStatus: 'approved', membershipId: member.membershipId });
+      await syncLinkedUser(member.userId, {
+        membershipStatus: 'approved',
+        membershipId: member.membershipId || null,
+      });
     }
     return { ...member, ...patch };
   },
 
   /**
-   * Transcribe an existing paper / offline member record (Admin only).
+   * Create a new approved member record (Admin manual / offline entry).
+   * Atomically generates `UASC-[INITIALS]-[PHONE3]-M[SERIAL]` unless an explicit legacy ID is given.
    */
   addExistingMember: async (formData, adminName = 'Administrator') => {
+    const firstName = String(formData.firstName || '').trim();
+    const middleName = String(formData.middleName || '').trim();
+    const lastName = String(formData.lastName || '').trim();
+    const fullName = buildFullName({
+      firstName,
+      middleName,
+      lastName,
+      fullName: formData.fullName,
+      name: formData.name,
+    });
+    const phone = digits(formData.phone || formData.mobile);
     const requestedId = (formData.membershipNumber || formData.membershipId || '').trim().toUpperCase();
-    if (requestedId) {
+    const membershipType = String(formData.membershipType || 'Member').trim() || 'Member';
+
+    if (!requestedId) {
+      extractNameInitials(fullName);
+      extractPhoneLast3(phone);
+    } else {
       const all = await store.list(MEMBERS);
       if (all.some((m) => norm(m.membershipId) === norm(requestedId))) {
         throw new Error(`Membership ID ${requestedId} is already in use.`);
       }
     }
-    const membershipId = requestedId || (await nextMembershipId());
+
     const joiningDate = formData.joiningDate ? new Date(formData.joiningDate).toISOString() : new Date().toISOString();
     const nowIso = new Date().toISOString();
-    const phone = digits(formData.phone || formData.mobile);
-
-    const id = `mem_offline_${phone || 'manual'}_${Date.now()}`;
-    const name = (formData.name || formData.fullName || '').trim();
     const photo = formData.photoURL || formData.profilePhoto || DEFAULT_PHOTO;
 
-    return store.set(MEMBERS, id, {
-      id,
-      documentId: id,
+    const baseDoc = {
       userId: null,
-      name,
-      fullName: name,
+      firstName,
+      middleName,
+      lastName,
+      fullName,
+      name: fullName,
       email: (formData.email || '').toLowerCase().trim(),
-      phone: digits(formData.phone || formData.mobile),
-      mobile: digits(formData.phone || formData.mobile),
+      phone,
+      mobile: phone,
       dateOfBirth: formData.dateOfBirth || '',
       gender: formData.gender || 'Male',
       bloodGroup: formData.bloodGroup || '',
@@ -260,9 +385,7 @@ export const memberService = {
       authProvider: 'manual',
       source: 'old_record',
       status: 'approved',
-      membershipId,
-      membershipNumber: membershipId,
-      membershipType: '1 Year Membership',
+      membershipType,
       joiningDate,
       expiryDate: calculateOneYearExpiry(new Date(joiningDate)),
       approvedAt: nowIso,
@@ -271,7 +394,133 @@ export const memberService = {
       createdAt: nowIso,
       updatedAt: nowIso,
       createdAtServer: serverTimestamp(),
+      updatedAtServer: serverTimestamp(),
+    };
+
+    if (useCloud && !requestedId) {
+      const counterRef = doc(db, ...COUNTER_DOC);
+
+      return runTransaction(db, async (tx) => {
+        const counterSnap = await tx.get(counterRef);
+        const nextSerial = (counterSnap.exists() ? Number(counterSnap.data().currentNumber) || 0 : 0) + 1;
+        const membershipId = formatMembershipId({ fullName, phone, serial: nextSerial });
+        const id = `mem_offline_${phone || 'manual'}_${Date.now()}_${nextSerial}`;
+        const memberRef = doc(db, MEMBERS, id);
+
+        const record = {
+          ...baseDoc,
+          id,
+          documentId: id,
+          membershipId,
+          membershipNumber: membershipId,
+          memberSerial: nextSerial,
+        };
+
+        tx.set(counterRef, { currentNumber: nextSerial }, { merge: true });
+        tx.set(memberRef, record);
+        return record;
+      });
+    }
+
+    let membershipId = requestedId;
+    let memberSerial = null;
+    if (!membershipId) {
+      memberSerial = nextLocalSerial();
+      membershipId = formatMembershipId({ fullName, phone, serial: memberSerial });
+    }
+
+    const id = `mem_offline_${phone || 'manual'}_${Date.now()}_${memberSerial || 'legacy'}`;
+    return store.set(MEMBERS, id, {
+      ...baseDoc,
+      id,
+      documentId: id,
+      membershipId,
+      membershipNumber: membershipId,
+      memberSerial,
     });
+  },
+
+  /**
+   * Edit an existing member's details.
+   * STRICT: NEVER regenerates or modifies `membershipId`, `membershipNumber`, or `memberSerial`,
+   * even if the member's name or phone number changes.
+   */
+  updateMember: async (memberDocId, formData) => {
+    const existing = await store.get(MEMBERS, memberDocId);
+    if (!existing) throw new Error('Member record not found.');
+
+    const firstName =
+      formData.firstName !== undefined ? String(formData.firstName).trim() : (existing.firstName || '');
+    const middleName =
+      formData.middleName !== undefined ? String(formData.middleName).trim() : (existing.middleName || '');
+    const lastName =
+      formData.lastName !== undefined ? String(formData.lastName).trim() : (existing.lastName || '');
+
+    const fullName = buildFullName({
+      firstName,
+      middleName,
+      lastName,
+      fullName: formData.fullName ?? existing.fullName,
+      name: formData.name ?? existing.name,
+    });
+
+    if (!fullName) {
+      throw new Error('Member name cannot be empty.');
+    }
+
+    const phone =
+      formData.phone !== undefined || formData.mobile !== undefined
+        ? digits(formData.phone ?? formData.mobile)
+        : (existing.phone || existing.mobile || '');
+
+    const nowIso = new Date().toISOString();
+    const photo = formData.photoURL ?? formData.profilePhoto ?? existing.photoURL ?? existing.profilePhoto ?? '';
+
+    const patch = {
+      firstName,
+      middleName,
+      lastName,
+      fullName,
+      name: fullName,
+      email: formData.email !== undefined ? String(formData.email).toLowerCase().trim() : (existing.email || ''),
+      phone,
+      mobile: phone,
+      dateOfBirth: formData.dateOfBirth !== undefined ? formData.dateOfBirth : (existing.dateOfBirth || ''),
+      gender: formData.gender !== undefined ? formData.gender : (existing.gender || 'Male'),
+      bloodGroup: formData.bloodGroup !== undefined ? formData.bloodGroup : (existing.bloodGroup || ''),
+      address: formData.address !== undefined ? String(formData.address).trim() : (existing.address || ''),
+      membershipType:
+        formData.membershipType !== undefined
+          ? String(formData.membershipType).trim() || 'Member'
+          : (existing.membershipType || 'Member'),
+      photoURL: photo,
+      profilePhoto: photo,
+      // Explicitly preserve existing ID and serial
+      membershipId: existing.membershipId ?? null,
+      membershipNumber: existing.membershipNumber ?? existing.membershipId ?? null,
+      memberSerial: existing.memberSerial ?? null,
+      updatedAt: nowIso,
+    };
+
+    await store.update(MEMBERS, memberDocId, patch);
+
+    if (existing.userId) {
+      await syncLinkedUser(existing.userId, {
+        firstName,
+        middleName,
+        lastName,
+        fullName,
+        name: fullName,
+        phone,
+        mobile: phone,
+        bloodGroup: patch.bloodGroup,
+        address: patch.address,
+        profilePhoto: photo,
+        photoURL: photo,
+      });
+    }
+
+    return { ...existing, ...patch };
   },
 
   linkMemberToUser: async (memberDocId, targetUser) => {

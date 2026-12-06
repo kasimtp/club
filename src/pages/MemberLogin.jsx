@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { useNavigate, Link, useLocation } from 'react-router-dom';
 import { FiCheckCircle, FiShield } from 'react-icons/fi';
 import { useAuth } from '../context/AuthContext';
-import clubLogo from '../assets/club-logo.webp';
+import clubLogo from '../assets/club-logo.png';
 
 export default function MemberLogin() {
   const { loginWithGoogle, user } = useAuth();

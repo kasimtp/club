@@ -142,7 +142,7 @@ export const memberService = {
 
     const nowIso = new Date().toISOString();
     const photo = formData.photoURL || formData.profilePhoto || fbUser?.photoURL || currentUser?.photoURL || DEFAULT_PHOTO;
-    const membershipType = String(formData.membershipType || 'Member').trim() || 'Member';
+    const membershipType = String(formData.membershipType || '1 Year Membership').trim() || '1 Year Membership';
 
     const application = {
       id: docId,
@@ -250,7 +250,7 @@ export const memberService = {
           membershipId,
           membershipNumber: membershipId,
           memberSerial: nextSerial,
-          membershipType: application.membershipType || 'Member',
+          membershipType: application.membershipType || '1 Year Membership',
           joiningDate: now.toISOString(),
           expiryDate: calculateOneYearExpiry(now),
           approvedAt: now.toISOString(),
@@ -286,7 +286,7 @@ export const memberService = {
         membershipId,
         membershipNumber: membershipId,
         memberSerial,
-        membershipType: application.membershipType || 'Member',
+        membershipType: application.membershipType || '1 Year Membership',
         joiningDate: application.joiningDate || now.toISOString(),
         expiryDate: application.expiryDate || calculateOneYearExpiry(now),
         approvedAt: now.toISOString(),
@@ -366,7 +366,7 @@ export const memberService = {
     });
     const phone = digits(formData.phone || formData.mobile);
     const requestedId = (formData.membershipNumber || formData.membershipId || '').trim().toUpperCase();
-    const membershipType = String(formData.membershipType || 'Member').trim() || 'Member';
+    const membershipType = String(formData.membershipType || '1 Year Membership').trim() || '1 Year Membership';
 
     if (!requestedId) {
       extractNameInitials(fullName);
@@ -507,8 +507,8 @@ export const memberService = {
       address: formData.address !== undefined ? String(formData.address).trim() : (existing.address || ''),
       membershipType:
         formData.membershipType !== undefined
-          ? String(formData.membershipType).trim() || 'Member'
-          : (existing.membershipType || 'Member'),
+          ? String(formData.membershipType).trim() || '1 Year Membership'
+          : (existing.membershipType || '1 Year Membership'),
       photoURL: photo,
       profilePhoto: photo,
       // Explicitly preserve existing ID and serial

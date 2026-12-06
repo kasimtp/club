@@ -210,7 +210,7 @@ export default function AdminRequests() {
             <div className="grid grid-cols-2 gap-3 p-4 rounded-2xl bg-white/60 border border-white">
               <div>
                 <span className="text-[10px] uppercase font-bold text-ink-subtle block">Membership Type</span>
-                <span className="font-bold">{selectedReq.membershipType || 'Member'}</span>
+                <span className="font-bold">{selectedReq.membershipType || '1 Year Membership'}</span>
               </div>
               <div>
                 <span className="text-[10px] uppercase font-bold text-ink-subtle block">Membership ID</span>

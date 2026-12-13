@@ -19,14 +19,21 @@ import {
   extractNameInitials,
   extractPhoneLast3,
   MEMBERSHIP_TYPES,
+  calculateMembershipExpiry,
+  getMembershipState,
+  normalizeMembershipId,
+  toDateInputValue,
 } from '../../utils/membershipId';
+import { useAuth } from '../../context/AuthContext';
 
 export default function AdminMembers() {
   const {
     members, renewMemberRecord, addManualMember, editMember,
     linkMember, unlinkMember
   } = useClubData();
+  const { user: adminUser, isAdmin } = useAuth();
 
+  const [idEditable, setIdEditable] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterTab, setFilterTab] = useState('All');
   const [selectedMember, setSelectedMember] = useState(null);
@@ -57,6 +64,8 @@ export default function AdminMembers() {
   const [savingMember, setSavingMember] = useState(false);
 
   const [editForm, setEditForm] = useState({
+    membershipId: '',
+    joiningDate: '',
     firstName: '',
     middleName: '',
     lastName: '',
@@ -155,7 +164,10 @@ export default function AdminMembers() {
 
   const openEditModal = (member) => {
     const parsed = splitFullName(member.fullName || member.name || '');
+    setIdEditable(false);
     setEditForm({
+      membershipId: member.membershipId || member.membershipNumber || '',
+      joiningDate: toDateInputValue(member.joiningDate),
       firstName: member.firstName || parsed.firstName || '',
       middleName: member.middleName ?? parsed.middleName ?? '',
       lastName: member.lastName || parsed.lastName || '',
@@ -178,11 +190,31 @@ export default function AdminMembers() {
       alert('First Name, Last Name, and Phone Number are required.');
       return;
     }
+
+    const oldId = editingMember.membershipId || editingMember.membershipNumber || '';
+    let newId = oldId;
+    if (idEditable && editForm.membershipId.trim() && editForm.membershipId.trim().toUpperCase() !== oldId.toUpperCase()) {
+      try {
+        newId = normalizeMembershipId(editForm.membershipId);
+      } catch (err) {
+        alert(err.message);
+        return;
+      }
+      if (oldId && !window.confirm(
+        `Change Membership ID from ${oldId} to ${newId}?\n\nThis updates the member profile, digital ID card, directory and linked account. The old ID will stop working.`
+      )) {
+        return;
+      }
+    }
+
     setSavingEdit(true);
     try {
       const fullName = buildFullName(editForm);
-      await editMember(editingMember.id, { ...editForm, fullName, name: fullName });
+      const payload = { ...editForm, fullName, name: fullName, membershipId: newId };
+      await editMember(editingMember.id, payload, adminUser?.name || 'Admin');
       setEditingMember(null);
+    } catch {
+      // error toast is shown by the data context; keep the modal open so nothing is lost
     } finally {
       setSavingEdit(false);
     }
@@ -286,9 +318,9 @@ export default function AdminMembers() {
                       </td>
                       <td className="py-3.5 pr-3">
                         <span className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-semibold uppercase ${
-                          isExpired ? 'bg-red-100 text-red-800' : 'bg-emerald-100 text-emerald-800'
+                          isExpired ? 'bg-red-100 text-red-800' : getMembershipState(m) === 'upcoming' ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
                         }`}>
-                          {isExpired ? 'Expired' : 'Active Pass'}
+                          {isExpired ? 'Expired' : getMembershipState(m) === 'upcoming' ? 'Starts Soon' : 'Active Pass'}
                         </span>
                         <p className="text-[10px] text-ink-subtle mt-0.5">
                           Exp: {m.expiryDate ? new Date(m.expiryDate).toLocaleDateString() : '1 Year'}
@@ -533,7 +565,7 @@ export default function AdminMembers() {
         </form>
       </Modal>
 
-      {/* Edit Member Details Modal (Membership ID is immutable) */}
+      {/* Edit Member Details Modal (Membership ID editable by admins) */}
       <Modal
         isOpen={Boolean(editingMember)}
         onClose={() => setEditingMember(null)}
@@ -542,19 +574,41 @@ export default function AdminMembers() {
       >
         {editingMember && (
           <form onSubmit={handleEditSubmit} className="space-y-4 text-left">
-            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2">
-              <div className="min-w-0">
+            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800 flex items-center gap-1">
-                  <FiLock className="text-xs" /> Permanent Membership ID
+                  <FiLock className="text-xs" /> Membership ID
                 </span>
-                <p className="font-mono font-bold text-xs text-slate-900 mt-0.5">
-                  {editingMember.membershipId || 'Not assigned'}
-                </p>
-                <p className="text-[10px] text-amber-800/80 mt-0.5">
-                  Never regenerated when changing name or phone number.
-                </p>
+                <div className="flex items-center gap-1.5">
+                  {editingMember.membershipId && <CopyButton value={editingMember.membershipId} />}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (idEditable) setEditForm((prev) => ({ ...prev, membershipId: editingMember.membershipId || editingMember.membershipNumber || '' }));
+                        setIdEditable((v) => !v);
+                      }}
+                      className="p-1.5 rounded-lg bg-white/80 hover:bg-white text-ink transition-colors"
+                      title={idEditable ? 'Cancel ID change' : 'Edit Membership ID'}
+                    >
+                      <FiEdit2 className="text-xs" />
+                    </button>
+                  )}
+                </div>
               </div>
-              {editingMember.membershipId && <CopyButton value={editingMember.membershipId} />}
+              <input
+                type="text"
+                value={editForm.membershipId}
+                onChange={(e) => setEditForm((prev) => ({ ...prev, membershipId: e.target.value.toUpperCase() }))}
+                readOnly={!idEditable}
+                placeholder="Not assigned"
+                className={`form-input text-xs font-mono font-bold ${idEditable ? '' : 'bg-transparent border-transparent px-0'}`}
+              />
+              <p className="text-[10px] text-amber-800/80">
+                {idEditable
+                  ? 'Must be unique. You will be asked to confirm before it changes.'
+                  : 'Not regenerated when changing name or phone number.'}
+              </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -635,6 +689,46 @@ export default function AdminMembers() {
                   <option>Female</option>
                   <option>Other</option>
                 </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="form-label">Membership Start Date</label>
+                <input
+                  type="date"
+                  value={editForm.joiningDate}
+                  onChange={(e) => setEditForm(prev => ({ ...prev, joiningDate: e.target.value }))}
+                  className="form-input text-xs"
+                />
+              </div>
+              <div>
+                <label className="form-label">Expiry Date (auto)</label>
+                {(() => {
+                  const changed =
+                    editForm.joiningDate !== toDateInputValue(editingMember.joiningDate) ||
+                    editForm.membershipType !== (editingMember.membershipType || '1 Year Membership');
+                  const expiry = changed && editForm.joiningDate
+                    ? calculateMembershipExpiry(editForm.joiningDate, editForm.membershipType)
+                    : editingMember.expiryDate;
+                  const state = getMembershipState({ joiningDate: editForm.joiningDate, expiryDate: expiry });
+                  return (
+                    <>
+                      <input
+                        type="text"
+                        readOnly
+                        value={expiry ? toDateInputValue(expiry) : 'Not set'}
+                        className="form-input text-xs bg-white/50"
+                      />
+                      <p className="text-[10px] mt-1 font-semibold uppercase text-ink-subtle">
+                        Status:{' '}
+                        <span className={state === 'expired' ? 'text-red-600' : state === 'upcoming' ? 'text-amber-600' : 'text-emerald-600'}>
+                          {state === 'upcoming' ? 'Upcoming' : state === 'expired' ? 'Expired' : 'Active'}
+                        </span>
+                      </p>
+                    </>
+                  );
+                })()}
               </div>
             </div>
 

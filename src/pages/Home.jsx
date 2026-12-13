@@ -91,7 +91,7 @@ export default function Home() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
 
           {/* Club identity card */}
-          <div className={`glass relative overflow-hidden ${hasSlides ? 'lg:col-span-5' : 'lg:col-span-12'} rounded-[34px] p-7 sm:p-10 flex flex-col items-center justify-center text-center min-h-[420px]`}>
+          <div className={`glass relative overflow-hidden lg:col-span-12 rounded-[34px] p-7 sm:p-10 flex flex-col items-center justify-center text-center min-h-[420px]`}>
             <div className="dot-grid absolute inset-0 pointer-events-none" aria-hidden="true" />
             {/* warm glow behind the crest, echoing the reference's orb */}
             <div className="absolute left-1/2 top-[22%] -translate-x-1/2 w-64 h-64 rounded-full bg-[radial-gradient(circle,rgba(255,160,120,0.45),transparent_68%)] pointer-events-none" aria-hidden="true" />
@@ -133,21 +133,21 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Slider card */}
+          {/* Slider card — mobile only */}
           {hasSlides && (
-            <div className="lg:col-span-7 flex">
+            <div className="flex lg:hidden">
               <HomeSlider slides={slides} />
             </div>
           )}
         </div>
 
-        {/* Up-next pill + stats */}
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        {/* Up-next pill + stats (centered) */}
+        <div className="flex flex-col items-center gap-4 sm:gap-5">
           {nextEvent && (
             <button
               type="button"
               onClick={() => setSelectedEvent(nextEvent)}
-              className="glass lg:col-span-5 rounded-full p-2.5 pr-3 flex items-center gap-4 text-left group"
+              className="glass w-full max-w-md rounded-full p-2.5 pr-3 flex items-center gap-4 text-left group"
             >
               {nextEvent.image ? (
                 <img
@@ -171,9 +171,9 @@ export default function Home() {
             </button>
           )}
 
-          <div className={`grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 ${nextEvent ? 'lg:col-span-7' : 'lg:col-span-12'}`}>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 w-full max-w-4xl">
             {STATS.map((s) => (
-              <div key={s.label} className="glass rounded-[26px] px-5 py-4">
+              <div key={s.label} className="glass rounded-[26px] px-5 py-4 text-center">
                 <p className="font-display text-2xl sm:text-3xl font-semibold text-ink leading-none">{s.value}</p>
                 <p className="text-[11px] font-medium text-ink-muted mt-1.5">{s.label}</p>
               </div>

@@ -102,3 +102,41 @@ export function formatMembershipId({ fullName, phone, serial }) {
   const paddedSerial = String(serialNum).padStart(3, '0');
   return `UASC-${initials}-${phone3}-M${paddedSerial}`;
 }
+
+/** "YYYY-MM-DD" (or ISO) -> "YYYY-MM-DD" in UTC, '' when invalid */
+export function toDateInputValue(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? '' : d.toISOString().slice(0, 10);
+}
+
+/** Years covered by a membership type, e.g. "1 Year Membership" -> 1 (defaults to 1) */
+export function membershipTypeYears(type) {
+  const n = parseInt(String(type || '').match(/\d+/)?.[0], 10);
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
+/** Expiry ISO string = start date + membership term. Returns '' for an invalid start date. */
+export function calculateMembershipExpiry(startDate, type) {
+  const ymd = toDateInputValue(startDate);
+  if (!ymd) return '';
+  const d = new Date(`${ymd}T00:00:00.000Z`);
+  d.setUTCFullYear(d.getUTCFullYear() + membershipTypeYears(type));
+  return d.toISOString();
+}
+
+/** 'upcoming' (not started yet) | 'active' | 'expired' */
+export function getMembershipState(member, now = new Date()) {
+  if (member?.expiryDate && new Date(member.expiryDate) < now) return 'expired';
+  if (member?.joiningDate && new Date(member.joiningDate) > now) return 'upcoming';
+  return 'active';
+}
+
+/** Membership IDs: letters, digits, dashes, slashes; 3-40 chars. Returns the normalised ID or throws. */
+export function normalizeMembershipId(value) {
+  const id = String(value || '').trim().toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9\-/]{2,39}$/.test(id)) {
+    throw new Error('Membership ID must be 3-40 characters: letters, numbers, "-" or "/" only.');
+  }
+  return id;
+}

@@ -271,11 +271,17 @@ input[type='file'].form-input {
   #digital-id-card-print {
     position: absolute;
     left: 50%;
-    top: 50%;
-    transform: translate(-50%, -50%);
-    width: 100%;
-    max-width: 450px;
+    top: 0;
+    transform: translateX(-50%);
+    width: 86mm;
+  }
+  #digital-id-card-print .id-card-face {
     box-shadow: none !important;
-    border: 2px solid #000 !important;
+    break-inside: avoid;
+    margin-bottom: 8mm;
+  }
+  #digital-id-card-print, #digital-id-card-print * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
 }

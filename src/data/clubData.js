@@ -10,7 +10,7 @@ export const clubInfo = {
   shortName: 'Universal Vellur',
   // Instagram bio, translated: "വെള്ളൂരിലെ യുവതലമുറയുടെ പ്രചോദനം · കലാകായിക രംഗത്തെ നിറസാന്നിധ്യം"
   tagline: "The inspiration of Vellur's young generation — a constant presence in arts and sports.",
-  taglineMl: 'വെള്ളൂരിലെ യുവതലമുറയുടെ പ്രചോദനം · കലാകായിക രംഗത്തെ നിറസാന്നിധ്യം',
+  // taglineMl: 'വെള്ളൂരിലെ യുവതലമുറയുടെ പ്രചോദനം · കലാകായിക രംഗത്തെ നിറസാന്നിധ്യം',
   location: 'Vellur, Kerala',
   address: 'Universal Arts & Sports Club, Vellur, Kerala',
   socials: {

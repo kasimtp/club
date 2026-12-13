@@ -13,6 +13,10 @@ import {
   extractNameInitials,
   extractPhoneLast3,
   formatMembershipId,
+  calculateMembershipExpiry,
+  getMembershipState,
+  normalizeMembershipId,
+  toDateInputValue,
 } from '../utils/membershipId';
 
 export { buildFullName, splitFullName, extractNameInitials, extractPhoneLast3, formatMembershipId };
@@ -53,6 +57,16 @@ async function syncLinkedUser(userId, patch) {
 
 const isApplication = (m) => m.status === 'pending' || m.status === 'rejected' || m.source === 'new_application';
 const isMemberRecord = (m) => m.status === 'approved' || m.status === 'expired';
+
+/** Best-effort audit trail in `activityLogs` (never blocks the main change) */
+async function logActivity(entry) {
+  try {
+    const id = `log_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    await store.set('activityLogs', id, { ...entry, at: new Date().toISOString() });
+  } catch (err) {
+    console.warn('Could not write activity log:', err.message);
+  }
+}
 
 export const memberService = {
   /** Every document in `members` (applications and members) - admin only */
@@ -458,10 +472,11 @@ export const memberService = {
 
   /**
    * Edit an existing member's details.
-   * STRICT: NEVER regenerates or modifies `membershipId`, `membershipNumber`, or `memberSerial`,
-   * even if the member's name or phone number changes.
+   * The Membership ID is never regenerated automatically (name / phone changes leave it alone).
+   * An admin may set it explicitly via `formData.membershipId`; it is validated and must be unique.
+   * `formData.joiningDate` (membership start) recalculates the expiry date from the membership type.
    */
-  updateMember: async (memberDocId, formData) => {
+  updateMember: async (memberDocId, formData, adminName = 'Administrator') => {
     const existing = await store.get(MEMBERS, memberDocId);
     if (!existing) throw new Error('Member record not found.');
 
@@ -492,6 +507,41 @@ export const memberService = {
     const nowIso = new Date().toISOString();
     const photo = formData.photoURL ?? formData.profilePhoto ?? existing.photoURL ?? existing.profilePhoto ?? '';
 
+    // --- Membership ID (explicit admin edit only) ---
+    let membershipId = existing.membershipId ?? null;
+    const idChanged =
+      formData.membershipId !== undefined &&
+      String(formData.membershipId).trim() !== '' &&
+      String(formData.membershipId).trim().toUpperCase() !== String(existing.membershipId || '').toUpperCase();
+    if (idChanged) {
+      membershipId = normalizeMembershipId(formData.membershipId);
+      const all = await store.list(MEMBERS);
+      const clash = all.find(
+        (m) => m.id !== memberDocId && (norm(m.membershipId) === norm(membershipId) || norm(m.membershipNumber) === norm(membershipId))
+      );
+      if (clash) {
+        throw new Error(`Membership ID ${membershipId} is already assigned to ${clash.fullName || clash.name || 'another member'}.`);
+      }
+    }
+
+    // --- Membership type / start date / expiry ---
+    const membershipType =
+      formData.membershipType !== undefined
+        ? String(formData.membershipType).trim() || '1 Year Membership'
+        : (existing.membershipType || '1 Year Membership');
+    const startInput = formData.joiningDate !== undefined ? toDateInputValue(formData.joiningDate) : toDateInputValue(existing.joiningDate);
+    if (formData.joiningDate !== undefined && formData.joiningDate !== '' && !startInput) {
+      throw new Error('Membership start date is not a valid date.');
+    }
+    const startChanged = Boolean(startInput) && startInput !== toDateInputValue(existing.joiningDate);
+    const typeChanged = membershipType !== (existing.membershipType || '1 Year Membership');
+    const joiningDate = startChanged ? new Date(`${startInput}T00:00:00.000Z`).toISOString() : (existing.joiningDate || null);
+    // Only recalculate when start/type changed, so renewals (extended expiry) survive unrelated edits
+    const expiryDate =
+      (startChanged || typeChanged) && startInput
+        ? calculateMembershipExpiry(startInput, membershipType)
+        : (existing.expiryDate || null);
+
     const patch = {
       firstName,
       middleName,
@@ -505,20 +555,34 @@ export const memberService = {
       gender: formData.gender !== undefined ? formData.gender : (existing.gender || 'Male'),
       bloodGroup: formData.bloodGroup !== undefined ? formData.bloodGroup : (existing.bloodGroup || ''),
       address: formData.address !== undefined ? String(formData.address).trim() : (existing.address || ''),
-      membershipType:
-        formData.membershipType !== undefined
-          ? String(formData.membershipType).trim() || '1 Year Membership'
-          : (existing.membershipType || '1 Year Membership'),
+      membershipType,
       photoURL: photo,
       profilePhoto: photo,
-      // Explicitly preserve existing ID and serial
-      membershipId: existing.membershipId ?? null,
-      membershipNumber: existing.membershipNumber ?? existing.membershipId ?? null,
+      // ID / serial: preserved unless the admin explicitly changed the ID above
+      membershipId,
+      membershipNumber: idChanged ? membershipId : (existing.membershipNumber ?? existing.membershipId ?? null),
       memberSerial: existing.memberSerial ?? null,
+      joiningDate,
+      expiryDate,
       updatedAt: nowIso,
     };
 
     await store.update(MEMBERS, memberDocId, patch);
+
+    if (idChanged || startChanged || typeChanged) {
+      await logActivity({
+        type: 'member_updated',
+        memberDocId,
+        memberName: fullName,
+        admin: adminName,
+        changes: {
+          ...(idChanged ? { membershipId: { from: existing.membershipId || null, to: membershipId } } : {}),
+          ...(startChanged ? { joiningDate: { from: existing.joiningDate || null, to: joiningDate } } : {}),
+          ...((startChanged || typeChanged) ? { expiryDate: { from: existing.expiryDate || null, to: expiryDate } } : {}),
+          ...(typeChanged ? { membershipType: { from: existing.membershipType || null, to: membershipType } } : {}),
+        },
+      });
+    }
 
     if (existing.userId) {
       await syncLinkedUser(existing.userId, {
@@ -533,6 +597,8 @@ export const memberService = {
         address: patch.address,
         profilePhoto: photo,
         photoURL: photo,
+        membershipId,
+        membershipStatus: getMembershipState({ ...existing, ...patch }) === 'expired' ? 'expired' : 'approved',
       });
     }
 

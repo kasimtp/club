@@ -77,6 +77,12 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
 
+    // Audit trail of admin changes (e.g. membership ID / date edits): admins only, append-only
+    match /activityLogs/{id} {
+      allow read, create: if isAdmin();
+      allow update, delete: if false;
+    }
+
     // Admin registry: an admin can read their own entry; writes disabled from client SDK
     match /admins/{uid} {
       allow read: if signedIn() && request.auth.uid == uid;

@@ -1,7 +1,7 @@
 // Club content shown on the public site.
 // Everything here is taken from the club's own public pages (checked 7 Oct 2026):
 //   Facebook  — https://www.facebook.com/UniversalVelluruniversalclubvellur
-//   Instagram — https://www.instagram.com/universal_arts_sports_club/
+//   Instagram — https://www.instagram.com/universalvellur/
 // Fields set to null are not published anywhere yet; pages hide them until the club fills them in.
 // Photos, posters and videos are added from the Admin panel (slides, programs, gallery).
 
@@ -14,8 +14,8 @@ export const clubInfo = {
   location: 'Vellur, Kerala',
   address: 'Universal Arts & Sports Club, Vellur, Kerala',
   socials: {
-    instagram: 'https://www.instagram.com/universal_arts_sports_club/',
-    instagramHandle: '@universal_arts_sports_club',
+    instagram: 'https://www.instagram.com/universalvellur/',
+    instagramHandle: '@universalvellur',
     facebook: 'https://www.facebook.com/UniversalVelluruniversalclubvellur',
   },
   instagramFollowers: '3,000+',

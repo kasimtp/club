@@ -9,6 +9,7 @@ import {
   FiLayout, FiList, FiCheckCircle, FiInfo 
 } from 'react-icons/fi';
 import { useClubData } from '../context/ClubDataContext';
+import { defaultWings } from '../data/clubData';
 import Avatar from '../components/ui/Avatar';
 import Modal from '../components/ui/Modal';
 import Button from '../components/ui/Button';
@@ -55,6 +56,7 @@ const ROLE_BADGES = {
     accentGrad: 'from-rose-500/15 via-red-400/5 to-transparent',
   },
 };
+
 
 export default function Team() {
   const { team, clubInfo } = useClubData();
@@ -306,9 +308,6 @@ export default function Team() {
                         </div>
                         <div>
                           <h3 className="font-display text-base font-bold text-ink">{member.name}</h3>
-                          <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-900 border border-purple-200">
-                            {member.position}
-                          </span>
                         </div>
                         <p className="text-xs text-ink-muted line-clamp-2 leading-relaxed">
                           {member.bio}
@@ -342,9 +341,6 @@ export default function Team() {
                         </div>
                         <div>
                           <h3 className="font-display text-base font-bold text-ink">{member.name}</h3>
-                          <span className="inline-block mt-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-900 border border-rose-200">
-                            {member.position}
-                          </span>
                         </div>
                         <p className="text-xs text-ink-muted line-clamp-2 leading-relaxed">
                           {member.bio}
@@ -473,6 +469,46 @@ export default function Team() {
           <p className="text-sm text-ink-muted">Reach out to the club directly on Instagram.</p>
         </div>
       )}
+
+      {/* ── Club Wings ── */}
+      <div className="space-y-8">
+        <div>
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-ember">Club Wings</p>
+          <h2 className="font-display text-2xl sm:text-3xl font-semibold text-ink">Our Wings</h2>
+        </div>
+        {defaultWings.map((wing) => {
+          return (
+            <section key={wing.id} className="space-y-4 pt-4 border-t border-black/5">
+              <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-1">
+                <div>
+                  <h3 className="font-display text-xl sm:text-2xl font-semibold text-ink">{wing.title}</h3>
+                  <p className="text-sm text-ink-muted max-w-2xl">{wing.description}</p>
+                </div>
+                <span className="text-xs text-ink-muted font-medium shrink-0">{wing.members.length} Members</span>
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+                {wing.members.map((m) => (
+                <div key={m.name} className="group relative rounded-[30px] overflow-hidden bg-white border border-slate-200/80 shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-300 text-center">
+                  <div className={`h-20 bg-gradient-to-br ${wing.gradient}`} />
+                  <div className="-mt-12 px-4 pb-5 flex flex-col items-center gap-3">
+                    <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg ring-2 ring-white/60 bg-slate-100 flex items-center justify-center">
+                      {m.image ? (
+                        <img src={m.image} alt={m.name} className="w-full h-full object-cover object-top group-hover:scale-110 transition-transform duration-500" />
+                      ) : (
+                        <span className="text-2xl font-extrabold text-slate-400 select-none" aria-label={`${m.name} (photo not available)`}>
+                          {m.name.slice(0, 1)}
+                        </span>
+                      )}
+                    </div>
+                    <h4 className="font-display text-base font-bold text-ink">{m.name}</h4>
+                  </div>
+                </div>
+                ))}
+              </div>
+            </section>
+          );
+        })}
+      </div>
 
       {/* ── 4. Interactive Detail Modal (opens on click of ANY committee member) ── */}
       <Modal

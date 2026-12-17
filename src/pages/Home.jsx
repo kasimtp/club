@@ -495,7 +495,7 @@ export default function Home() {
                             ? 'bg-blue-100 text-blue-900 border-blue-200'
                             : 'bg-emerald-100 text-emerald-900 border-emerald-200'
                         }`}>
-                          {member.position}
+                          {/* {member.position} */}
                         </span>
                         <span className="w-7 h-7 rounded-full bg-white text-ink-muted group-hover:text-ember flex items-center justify-center shadow-xs">
                           <FiArrowUpRight />

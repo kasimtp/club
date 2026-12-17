@@ -166,6 +166,47 @@ export const defaultTeam = [
   },
 ];
 
+// Club Wings (sub-committees). `image: ''` means no photo file exists yet.
+export const defaultWings = [
+  {
+    id: 'arts-cultural',
+    title: 'Arts & Cultural Wing',
+    description: 'To encourage local artistic talents and lead cultural activities.',
+    accent: 'purple',
+    gradient: 'from-purple-500 via-fuchsia-500 to-pink-400',
+    members: [
+      { name: 'Yusuf Ali', image: '/yusf%20ali.jpeg' },
+      { name: 'Mubashir', image: '/mubashir.jpeg' },
+      { name: 'Muhammad Razi AK', image: '/rasi.jpeg' },
+      { name: 'Faris', image: '/faris.jpeg' },
+    ],
+  },
+  {
+    id: 'sports',
+    title: 'Sports Wing',
+    description: 'To lead sports activities and bring victories to our club.',
+    accent: 'emerald',
+    gradient: 'from-emerald-500 via-teal-500 to-cyan-400',
+    members: [
+      { name: 'Muhsin', image: '/muhsin.jpeg' },
+      { name: 'Faljas', image: '/faljas.jpeg' },
+      { name: 'Ashik', image: '/ashik.jpeg' },
+      { name: 'Ismayil Rahees AK', image: '/ismaeel.jpeg' },
+    ],
+  },
+  {
+    id: 'media',
+    title: 'Media Wing',
+    description: "To showcase the club's activities and reach the public through digital media.",
+    accent: 'blue',
+    gradient: 'from-blue-600 via-indigo-500 to-sky-400',
+    members: [
+      { name: 'Adnan', image: '/adnan.jpeg' },
+      { name: 'Danish', image: '/danish.jpeg' },
+    ],
+  },
+];
+
 export const defaultNews = [
   {
     id: 'samad-sl-kerala',

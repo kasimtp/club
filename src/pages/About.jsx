@@ -135,8 +135,7 @@ export default function About() {
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
               {wing.members.map((m) => (
                 <div key={m.name} className="group relative rounded-[30px] overflow-hidden bg-white border border-slate-200/80 shadow-md hover:shadow-xl hover:-translate-y-1 transition-all duration-300 text-center">
-                  <div className={`h-20 bg-gradient-to-br ${wing.gradient}`} />
-                  <div className="-mt-12 px-4 pb-5 flex flex-col items-center gap-3">
+                  <div className="pt-6 px-4 pb-5 flex flex-col items-center gap-3">
                     <div className="w-24 h-24 rounded-full overflow-hidden border-4 border-white shadow-lg ring-2 ring-white/60 bg-slate-100 flex items-center justify-center">
                       {m.image ? (
                         <img src={m.image} alt={m.name} className="w-full h-full object-cover object-top group-hover:scale-110 transition-transform duration-500" />

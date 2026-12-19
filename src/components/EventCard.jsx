@@ -14,12 +14,20 @@ export default function EventCard({ event, isFav, onToggleFav, onClick }) {
       {/* Event Image Banner */}
       <div className="relative aspect-[16/11] overflow-hidden rounded-[24px] bg-white">
         {event.image && !imageFailed ? (
-          <img
-            src={event.image}
-            onError={() => setImageFailed(true)}
-            alt={event.title}
-            className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-700"
-          />
+          <>
+            <img
+              src={event.image}
+              alt=""
+              aria-hidden="true"
+              className="absolute inset-0 w-full h-full object-cover scale-110 blur-xl opacity-60"
+            />
+            <img
+              src={event.image}
+              onError={() => setImageFailed(true)}
+              alt={event.title}
+              className="relative w-full h-full object-contain group-hover:scale-105 transition-transform duration-700"
+            />
+          </>
         ) : (
           <MediaPlaceholder />
         )}

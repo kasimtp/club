@@ -144,7 +144,7 @@ export default function Events() {
                 <img
                   src={selectedEvent.image}
                   alt={selectedEvent.title}
-                  className="w-full h-full object-cover"
+                  className="w-full h-full object-contain"
                 />
               ) : (
                 <MediaPlaceholder label={selectedEvent.category} />

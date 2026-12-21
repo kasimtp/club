@@ -179,6 +179,17 @@ export const defaultWings = [
       { name: 'Danish', image: '/danish.jpeg' },
     ],
   },
+  {
+    id: 'pravasi',
+    title: 'Pravasi Committee',
+    description: 'To connect members living abroad with the club and support its activities back home.',
+    accent: 'amber',
+    gradient: 'from-amber-200 via-orange-100 to-yellow-100',
+    members: [
+      { name: 'Sadik', image: '/sadik.jpeg' },
+      { name: 'Haris', image: '/haris.jpeg' },
+    ],
+  },
 ];
 
 export const defaultNews = [];
